@@ -16,8 +16,8 @@ from typing import Any, cast
 from openai import AsyncOpenAI, omit
 from openai.types.chat import ChatCompletionMessageParam, ChatCompletionToolParam
 
-from handover.config import Settings
-from handover.tasks import ACTIVE, Task, TaskStore
+from deskline.config import Settings
+from deskline.tasks import ACTIVE, Task, TaskStore
 
 log = logging.getLogger(__name__)
 

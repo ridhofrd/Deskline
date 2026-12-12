@@ -1,4 +1,4 @@
-"""Run the gateway: `uv run handover` (or `python -m handover`)."""
+"""Run the gateway: `uv run deskline` (or `python -m deskline`)."""
 
 from __future__ import annotations
 
@@ -7,11 +7,11 @@ import logging
 
 import uvicorn
 
-from handover.app import create_app
+from deskline.app import create_app
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(prog="handover")
+    parser = argparse.ArgumentParser(prog="deskline")
     parser.add_argument(
         "--host", default="127.0.0.1", help="bind address (keep local; use a tunnel)"
     )

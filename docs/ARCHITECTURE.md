@@ -1,8 +1,6 @@
-# Handover: architecture
+# Deskline: architecture
 
-Handover is a computer-use agent that lives on a spare Linux laptop. You give it work with your voice over a phone call. It does the work on its own sandboxed desktop. Then it calls or texts you back with the result, or with a question when it needs your decision.
-
-Working name. The Python package is `handover`; rename it freely.
+Deskline is a computer-use agent that lives on a spare Linux laptop. You give it work with your voice over a phone call. It does the work on its own sandboxed desktop. Then it calls or texts you back with the result, or with a question when it needs your decision.
 
 ## 1. Goals and non-goals
 
@@ -134,7 +132,7 @@ This program can operate a computer and runs on a public phone number. Treat it 
 | 1 | **Call works**: TwiML, WebSocket, PIN gate, streamed LLM replies, interruptions, task tools, SMS when a task finishes (the worker is a stand-in) | The voice experience and the security gate |
 | 2 | **Real worker** (built): sandbox user, Xvfb, Playwright browser tasks, action log | It actually does computer work |
 | 3 | **Dashboard**: live screenshots, task log and stop button behind a login, plus Voice JS SDK "call from browser" | Judges can test without a phone; the "watch it work" moment |
-| 4 | **Approvals and callbacks**: the worker pauses and Twilio calls you to approve; lessons memory; persona polish | The handover idea; learning from mistakes |
+| 4 | **Approvals and callbacks**: the worker pauses and Twilio calls you to approve; lessons memory; persona polish | Spoken progress updates; learning from mistakes |
 | 5 | **Hardening and submission**: systemd service, usage limits, demo mode tasks, video, write-up | Stays up through judging (Feb 4–17) |
 | 6 | *Stretch:* pendant client through the phone app and the Twilio Voice SDK | Custom hardware |
 

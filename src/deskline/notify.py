@@ -8,7 +8,7 @@ from typing import Protocol
 
 from twilio.rest import Client
 
-from handover.config import Settings
+from deskline.config import Settings
 
 log = logging.getLogger(__name__)
 

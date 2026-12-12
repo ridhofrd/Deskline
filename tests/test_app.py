@@ -10,10 +10,10 @@ from typing import Any
 from fastapi.testclient import TestClient
 from starlette.testclient import WebSocketTestSession
 
-from handover.app import create_app
-from handover.config import Settings
-from handover.notify import LogNotifier
-from handover.worker import PlaceholderExecutor
+from deskline.app import create_app
+from deskline.config import Settings
+from deskline.notify import LogNotifier
+from deskline.worker import PlaceholderExecutor
 from tests.conftest import (
     OWNER,
     STRANGER,
@@ -78,7 +78,7 @@ def test_twiml_rejects_strangers(settings: Settings) -> None:
 def test_twiml_connects_owner_and_asks_for_pin(settings: Settings) -> None:
     with client_for(settings, FakeLLM()) as client:
         r = client.post("/twiml", data={"From": OWNER})
-    assert 'url="wss://handover.example/relay"' in r.text
+    assert 'url="wss://deskline.example/relay"' in r.text
     assert "PIN" in r.text
     assert 'dtmfDetection="true"' in r.text
 
@@ -86,7 +86,7 @@ def test_twiml_connects_owner_and_asks_for_pin(settings: Settings) -> None:
 def test_twiml_checks_signature(tmp_path: Path) -> None:
     settings = make_settings(tmp_path, verify_twilio_signature=True)
     form = {"From": OWNER, "CallSid": "CA1"}
-    sig = sign("https://handover.example/twiml", form)
+    sig = sign("https://deskline.example/twiml", form)
     with client_for(settings, FakeLLM()) as client:
 
         def status(signature: str | None) -> int:

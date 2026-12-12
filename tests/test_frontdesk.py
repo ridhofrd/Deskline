@@ -4,9 +4,9 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from handover.config import Settings
-from handover.frontdesk import FrontDesk
-from handover.tasks import Status, TaskStore
+from deskline.config import Settings
+from deskline.frontdesk import FrontDesk
+from deskline.tasks import Status, TaskStore
 from tests.conftest import FakeLLM, text_turn, tool_turn
 
 

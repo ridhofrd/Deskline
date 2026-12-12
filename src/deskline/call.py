@@ -8,10 +8,10 @@ import logging
 from collections.abc import Awaitable, Callable
 from enum import StrEnum
 
-from handover import relay_protocol as rp
-from handover.config import Settings
-from handover.frontdesk import FrontDesk
-from handover.security import Access, digits_from_speech, pin_matches
+from deskline import relay_protocol as rp
+from deskline.config import Settings
+from deskline.frontdesk import FrontDesk
+from deskline.security import Access, digits_from_speech, pin_matches
 
 log = logging.getLogger(__name__)
 

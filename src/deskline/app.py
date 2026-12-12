@@ -1,4 +1,4 @@
-"""The gateway: the only part of Handover exposed to the internet."""
+"""The gateway: the only part of Deskline exposed to the internet."""
 
 from __future__ import annotations
 
@@ -12,14 +12,14 @@ from xml.etree import ElementTree as ET
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from openai import AsyncOpenAI
 
-from handover.browser import make_executor
-from handover.call import CallSession
-from handover.config import Settings, get_settings
-from handover.frontdesk import FrontDesk, make_llm
-from handover.notify import Notifier, make_notifier
-from handover.security import Access, caller_access, signature_is_valid
-from handover.tasks import TaskStore
-from handover.worker import Executor, Worker, stop
+from deskline.browser import make_executor
+from deskline.call import CallSession
+from deskline.config import Settings, get_settings
+from deskline.frontdesk import FrontDesk, make_llm
+from deskline.notify import Notifier, make_notifier
+from deskline.security import Access, caller_access, signature_is_valid
+from deskline.tasks import TaskStore
+from deskline.worker import Executor, Worker, stop
 
 log = logging.getLogger(__name__)
 
@@ -78,7 +78,7 @@ def create_app(
         worker = Worker(store, runner, notifier or make_notifier(cfg))
         worker_task = asyncio.create_task(worker.run_forever(), name="worker")
         app.state.services = Services(cfg, store, client, worker)
-        log.info("Handover ready; Twilio webhook: %s/twiml", cfg.public_base_url)
+        log.info("Deskline ready; Twilio webhook: %s/twiml", cfg.public_base_url)
         try:
             yield
         finally:
@@ -87,7 +87,7 @@ def create_app(
             store.close()
 
     app = FastAPI(
-        title="Handover", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+        title="Deskline", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
     )
 
     @app.get("/health")

@@ -10,10 +10,10 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from playwright.async_api import BrowserContext, Route
 
-from handover.browser import BrowserExecutor, is_private_host
-from handover.config import Settings
-from handover.tasks import Task, TaskStore
-from handover.worker import TaskFailed
+from deskline.browser import BrowserExecutor, is_private_host
+from deskline.config import Settings
+from deskline.tasks import Task, TaskStore
+from deskline.worker import TaskFailed
 from tests.conftest import FakeLLM, make_settings, text_turn, tool_turn
 
 HOME = """<!doctype html><html><head><title>Kettle Shop</title></head><body>

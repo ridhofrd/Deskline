@@ -1,9 +1,9 @@
 [Unit]
-Description=Virtual screen for the Handover agent's browser
+Description=Virtual screen for the Deskline agent's browser
 After=network.target
 
 [Service]
-User=handover
+User=deskline
 ExecStart=/usr/bin/Xvfb :99 -screen 0 1280x800x24 -nolisten tcp
 Restart=on-failure
 NoNewPrivileges=yes

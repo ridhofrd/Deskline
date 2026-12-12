@@ -12,8 +12,8 @@ import logging
 from collections.abc import Awaitable, Callable
 from typing import Protocol
 
-from handover.notify import Notifier
-from handover.tasks import Status, Task, TaskStore
+from deskline.notify import Notifier
+from deskline.tasks import Status, Task, TaskStore
 
 log = logging.getLogger(__name__)
 

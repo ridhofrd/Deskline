@@ -4,8 +4,8 @@ from pathlib import Path
 
 from pydantic import SecretStr
 
-from handover.config import Settings
-from handover.security import (
+from deskline.config import Settings
+from deskline.security import (
     Access,
     caller_access,
     digits_from_speech,
@@ -40,7 +40,7 @@ def test_caller_access(settings: Settings, tmp_path: Path) -> None:
 
 def test_signature(tmp_path: Path) -> None:
     settings = make_settings(tmp_path, verify_twilio_signature=True)
-    url = "https://handover.example/twiml"
+    url = "https://deskline.example/twiml"
     params = {"From": OWNER, "CallSid": "CA123"}
     good = sign(url, params)
     assert signature_is_valid(settings, url, params, good)

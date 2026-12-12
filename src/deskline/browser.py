@@ -36,9 +36,9 @@ from playwright.async_api import (
 )
 from playwright.async_api import Error as PlaywrightError
 
-from handover.config import Settings
-from handover.tasks import Task
-from handover.worker import Executor, PlaceholderExecutor, ReportProgress, TaskFailed
+from deskline.config import Settings
+from deskline.tasks import Task
+from deskline.worker import Executor, PlaceholderExecutor, ReportProgress, TaskFailed
 
 log = logging.getLogger(__name__)
 
@@ -47,12 +47,12 @@ type ContextHook = Callable[[BrowserContext], Awaitable[None]]
 MAX_TEXT_CHARS = 6000
 MAX_ELEMENTS = 150
 
-# Numbers every visible interactive element (data-ho-id) and returns a text view of the page.
+# Numbers every visible interactive element (data-dl-id) and returns a text view of the page.
 OBSERVE_JS = r"""
 () => {
   const SEL = 'a[href],button,input,select,textarea,summary,[role=button],[role=link],' +
     '[role=checkbox],[role=tab],[role=menuitem],[role=option],[contenteditable=true]';
-  for (const el of document.querySelectorAll('[data-ho-id]')) el.removeAttribute('data-ho-id');
+  for (const el of document.querySelectorAll('[data-dl-id]')) el.removeAttribute('data-dl-id');
   const clean = s => (s || '').replace(/\s+/g, ' ').trim();
   const out = [];
   let n = 0;
@@ -64,7 +64,7 @@ OBSERVE_JS = r"""
     const tag = el.tagName.toLowerCase();
     if (tag === 'input' && el.type === 'hidden') continue;
     n += 1;
-    el.setAttribute('data-ho-id', String(n));
+    el.setAttribute('data-dl-id', String(n));
     let label = clean(el.getAttribute('aria-label') || el.innerText || el.getAttribute('placeholder')
       || el.getAttribute('title') || el.getAttribute('alt') || el.getAttribute('name')
       || (tag === 'input' && ['submit', 'button'].includes(el.type) ? el.value : ''));
@@ -448,7 +448,7 @@ class BrowserExecutor:
 
                 case "click" | "type" | "select":
                     element_id = int(args.get("id", -1))
-                    loc = page.locator(f'[data-ho-id="{element_id}"]').first
+                    loc = page.locator(f'[data-dl-id="{element_id}"]').first
                     if await loc.count() == 0:
                         return (
                             f"error: no element [{element_id}]; the page may have changed",

@@ -8,7 +8,7 @@ from enum import StrEnum
 
 from twilio.request_validator import RequestValidator
 
-from handover.config import Settings
+from deskline.config import Settings
 
 
 class Access(StrEnum):

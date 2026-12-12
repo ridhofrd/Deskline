@@ -11,7 +11,7 @@ from openai.types.chat import ChatCompletion, ChatCompletionChunk
 from pydantic import SecretStr
 from twilio.request_validator import RequestValidator
 
-from handover.config import Settings
+from deskline.config import Settings
 
 OWNER = "+15551110000"
 STRANGER = "+15559990000"
@@ -20,7 +20,7 @@ STRANGER = "+15559990000"
 def make_settings(tmp_path: Path, **overrides: Any) -> Settings:
     values: dict[str, Any] = {
         "twilio_auth_token": SecretStr("test-token"),
-        "public_base_url": "https://handover.example",
+        "public_base_url": "https://deskline.example",
         "verify_twilio_signature": False,
         "owner_numbers": frozenset({OWNER}),
         "owner_pin": SecretStr("4821"),

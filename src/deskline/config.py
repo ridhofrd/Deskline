@@ -54,7 +54,7 @@ class Settings(BaseSettings):
     worker_allow_private_hosts: bool = False
 
     # Voice
-    agent_name: str = "Handover"
+    agent_name: str = "Deskline"
     voice_language: str = "en-US"
     tts_voice: str = ""
 
@@ -83,7 +83,7 @@ class Settings(BaseSettings):
 
     @property
     def db_path(self) -> Path:
-        return self.data_dir / "handover.sqlite3"
+        return self.data_dir / "deskline.sqlite3"
 
 
 @lru_cache

@@ -1,7 +1,7 @@
-"""Use Handover from the terminal, without a phone call (no Twilio credit needed).
+"""Use Deskline from the terminal, without a phone call (no Twilio credit needed).
 
-uv run handover-chat                 talk to the front desk by typing
-uv run handover-task "find ..."      run one task in the browser and watch it
+uv run deskline-chat                 talk to the front desk by typing
+uv run deskline-task "find ..."      run one task in the browser and watch it
 """
 
 from __future__ import annotations
@@ -11,11 +11,11 @@ import asyncio
 import logging
 import sys
 
-from handover.browser import make_executor
-from handover.config import get_settings
-from handover.frontdesk import FrontDesk, make_llm
-from handover.tasks import Status, TaskStore
-from handover.worker import TaskFailed, Worker, stop
+from deskline.browser import make_executor
+from deskline.config import get_settings
+from deskline.frontdesk import FrontDesk, make_llm
+from deskline.tasks import Status, TaskStore
+from deskline.worker import TaskFailed, Worker, stop
 
 
 class _EchoStore(TaskStore):
@@ -105,7 +105,7 @@ def main() -> None:
 
 def main_task() -> None:
     parser = argparse.ArgumentParser(
-        prog="handover-task", description="Run one task in the browser."
+        prog="deskline-task", description="Run one task in the browser."
     )
     parser.add_argument("description", nargs="+", help="what to do, in plain words")
     args = parser.parse_args()
