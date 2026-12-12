@@ -10,11 +10,12 @@ import argparse
 import asyncio
 import contextlib
 import io
+import itertools
 import logging
 import sys
 import threading
-from collections.abc import Coroutine
-from typing import Any
+from collections.abc import AsyncIterator, Coroutine
+from typing import Any, TextIO
 
 from deskline.browser import make_executor
 from deskline.config import get_settings
@@ -65,6 +66,73 @@ async def _ask(prompt: str) -> str:
     return await answer
 
 
+class _Spinner:
+    """A small animation shown while the agent thinks, erased before the next words appear.
+
+    It only draws after a short pause, so a fast stream of words never flickers.
+    Backspaces erase it, which every terminal understands.
+    """
+
+    FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
+    PLAIN_FRAMES = "|/-\\"  # for consoles that can't show the dots above
+    DELAY = 0.3
+    INTERVAL = 0.1
+
+    def __init__(self, out: TextIO) -> None:
+        self._out = out
+        self._task: asyncio.Task[None] | None = None
+        self._drawn = 0
+        try:
+            self.FRAMES.encode(out.encoding or "ascii")
+            self._frames = self.FRAMES
+        except (UnicodeEncodeError, LookupError):
+            self._frames = self.PLAIN_FRAMES
+
+    def start(self, label: str) -> None:
+        self._task = asyncio.create_task(self._spin(label))
+
+    async def stop(self) -> None:
+        if self._task is not None:
+            await stop(self._task)
+            self._task = None
+        self._erase()
+
+    async def _spin(self, label: str) -> None:
+        await asyncio.sleep(self.DELAY)
+        for frame in itertools.cycle(self._frames):
+            self._erase()
+            text = f"{frame} {label}".rstrip()
+            self._out.write(text)
+            self._out.flush()
+            self._drawn = len(text)
+            await asyncio.sleep(self.INTERVAL)
+
+    def _erase(self) -> None:
+        if self._drawn:
+            n, self._drawn = self._drawn, 0
+            self._out.write("\b" * n + " " * n + "\b" * n)
+            self._out.flush()
+
+
+async def _show_reply(tokens: AsyncIterator[str], out: TextIO, *, animate: bool) -> None:
+    """Print the reply as it streams, with a spinner whenever the agent goes quiet."""
+    spinner = _Spinner(out) if animate else None
+    label = "thinking..."  # before the first word; later pauses show just the spinner
+    while True:
+        if spinner is not None:
+            spinner.start(label)
+        try:
+            token = await anext(tokens)
+        except StopAsyncIteration:
+            return
+        finally:
+            if spinner is not None:
+                await spinner.stop()
+        out.write(token)
+        out.flush()
+        label = ""
+
+
 async def _chat() -> None:
     settings = get_settings()
     store = _EchoStore(settings.db_path)
@@ -89,8 +157,7 @@ async def _chat() -> None:
             if not text:
                 continue
             print("agent> ", end="", flush=True)
-            async for token in desk.reply(text):
-                print(token, end="", flush=True)
+            await _show_reply(desk.reply(text), sys.stdout, animate=sys.stdout.isatty())
             print("\n")
     except (KeyboardInterrupt, EOFError, asyncio.CancelledError):
         pass  # Ctrl+C or Ctrl+D/Ctrl+Z: leave quietly
