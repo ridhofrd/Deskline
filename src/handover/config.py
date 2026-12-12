@@ -1,0 +1,91 @@
+"""Settings, read from environment variables or a .env file."""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+from typing import Annotated, Any, Literal
+
+from pydantic import SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8", extra="ignore")
+
+    # Twilio
+    twilio_account_sid: str = ""
+    twilio_auth_token: SecretStr = SecretStr("")
+    twilio_phone_number: str = ""
+    public_base_url: str = "http://localhost:8000"
+    verify_twilio_signature: bool = True
+
+    # Access control
+    owner_numbers: Annotated[frozenset[str], NoDecode] = frozenset()
+    owner_pin: SecretStr = SecretStr("")
+    notify_number: str = ""
+    demo_mode: bool = False
+    max_pin_attempts: int = 3
+
+    # Language model (OpenAI-compatible)
+    llm_base_url: str = "https://api.deepseek.com"
+    llm_api_key: SecretStr = SecretStr("")
+    llm_model: str = "deepseek-flash"
+    llm_max_tokens: int = 300
+    # Extra JSON merged into every request, for provider-specific options.
+    # DeepSeek thinks before answering by default, which leaves silence on a phone call,
+    # so the default turns that off. Set LLM_EXTRA_BODY={} for providers that reject it.
+    llm_extra_body: dict[str, Any] = {"thinking": {"type": "disabled"}}
+
+    # Worker
+    # "browser" operates a real browser; "placeholder" only pretends (for trying calls).
+    worker_executor: Literal["browser", "placeholder"] = "browser"
+    # Headless browsers get worse search results (bot detection), so the default is a normal
+    # window. On a server, run under a virtual screen (Xvfb); with no screen at all it falls
+    # back to headless.
+    worker_headless: bool = False
+    worker_max_steps: int = 25
+    # Where the agent searches. Your search words are appended. (DuckDuckGo is blocked by
+    # some Indonesian ISPs, so the default is Bing.)
+    worker_search_url: str = "https://www.bing.com/search?q="
+    # Optional path to a system Chromium/Chrome, e.g. /usr/bin/chromium on CachyOS.
+    worker_browser_path: str = ""
+    # Never let the agent reach localhost or your home network unless you mean to.
+    worker_allow_private_hosts: bool = False
+
+    # Voice
+    agent_name: str = "Handover"
+    voice_language: str = "en-US"
+    tts_voice: str = ""
+
+    # Storage
+    data_dir: Path = Path("data")
+
+    @field_validator("owner_numbers", mode="before")
+    @classmethod
+    def _split_numbers(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(n.strip() for n in value.split(",") if n.strip())
+        return value
+
+    @field_validator("public_base_url")
+    @classmethod
+    def _strip_slash(cls, value: str) -> str:
+        return value.rstrip("/")
+
+    @property
+    def relay_ws_url(self) -> str:
+        """The WebSocket URL Twilio connects to for Conversation Relay."""
+        base = self.public_base_url
+        if base.startswith("https://"):
+            return "wss://" + base.removeprefix("https://") + "/relay"
+        return "ws://" + base.removeprefix("http://") + "/relay"
+
+    @property
+    def db_path(self) -> Path:
+        return self.data_dir / "handover.sqlite3"
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

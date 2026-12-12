@@ -1,0 +1,62 @@
+[project]
+name = "handover"
+version = "0.1.0"
+description = "A voice-controlled computer-use agent you call on the phone (Twilio Conversation Relay)."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "pydantic>=2.9",
+    "pydantic-settings>=2.6",
+    "openai>=1.55",
+    "twilio>=9.3",
+    "python-multipart>=0.0.20",
+    "playwright>=1.49",
+]
+
+[project.scripts]
+handover = "handover.__main__:main"
+handover-chat = "handover.cli:main"
+handover-task = "handover.cli:main_task"
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-asyncio>=0.24",
+    "httpx>=0.27",
+    "ruff>=0.8",
+    "pyright>=1.1.390",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/handover"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "RUF"]
+ignore = ["S101"]  # assert is fine in tests
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S104", "S105", "S106"]  # fake secrets and addresses in tests
+"src/handover/browser.py" = ["E501"]  # embedded JavaScript
+
+[tool.pyright]
+include = ["src", "tests"]
+typeCheckingMode = "strict"
+pythonVersion = "3.12"
+# The twilio package ships without type information.
+reportMissingTypeStubs = false

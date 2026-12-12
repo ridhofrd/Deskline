@@ -1,0 +1,36 @@
+[Unit]
+Description=Handover voice agent
+After=network-online.target handover-xvfb.service
+Wants=network-online.target
+Requires=handover-xvfb.service
+
+[Service]
+User=handover
+Group=handover
+WorkingDirectory=/var/lib/handover
+EnvironmentFile=/etc/handover/handover.env
+Environment=DISPLAY=:99
+Environment=DATA_DIR=/var/lib/handover/data
+Environment=UV_PROJECT_ENVIRONMENT=/var/lib/handover/venv
+ExecStart=/usr/bin/uv run --project /opt/handover --frozen --no-dev handover --host 127.0.0.1 --port 8000
+Restart=always
+RestartSec=5
+
+# Sandbox: the agent can write only to its own home, and sees none of yours.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/handover
+# Private, writable /tmp for the browser. The X display is still reachable: Xvfb also
+# listens on an abstract socket, which a private /tmp does not hide.
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+LockPersonality=yes
+MemoryMax=2G
+CPUQuota=150%
+
+[Install]
+WantedBy=multi-user.target
