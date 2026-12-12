@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0e1014">
+  <meta name="robots" content="noindex">
+  <title>Deskline</title>
+  <link rel="stylesheet" href="/static/dashboard.css">
+  <script src="/static/dashboard.js" defer></script>
+</head>
+<body>
+<main>
+  <section id="view-loading" class="center"><p class="muted">Connecting…</p></section>
+
+  <section id="view-off" class="center" hidden>
+    <h1>Deskline</h1>
+    <p class="muted">The dashboard is turned off. Set <code>DASHBOARD_PASSWORD</code> (12 or more characters) in <code>.env</code> and restart Deskline.</p>
+  </section>
+
+  <section id="view-login" class="center" hidden>
+    <h1 class="brand">Deskline</h1>
+    <p class="muted">Sign in to watch and control your agent.</p>
+    <form id="login-form" class="card stack">
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password" required>
+      <button type="submit" class="primary">Sign in</button>
+      <p id="login-error" class="error" role="alert"></p>
+    </form>
+  </section>
+
+  <section id="view-dash" hidden>
+    <header class="top">
+      <div class="title">
+        <h1 id="agent-name" class="brand">Deskline</h1>
+        <span id="agent-status" class="pill">Idle</span>
+      </div>
+      <button id="logout" class="link" type="button">Sign out</button>
+    </header>
+
+    <div class="screen" aria-live="off">
+      <img id="frame" alt="The agent's browser, live" hidden>
+      <p id="screen-empty" class="muted">The agent's screen appears here while it works.</p>
+      <span id="live-badge" class="pill live" hidden>● Live</span>
+    </div>
+
+    <article id="current" class="card" hidden>
+      <p id="task-meta" class="meta"></p>
+      <h2 id="task-title"></h2>
+      <p id="task-result" class="result" hidden></p>
+      <button id="stop" class="stop" type="button" hidden>Stop task</button>
+      <ol id="steps" class="steps"></ol>
+    </article>
+
+    <form id="new-task" class="card stack">
+      <label for="task-input">New task</label>
+      <textarea id="task-input" rows="2" maxlength="2000" required
+        placeholder="Find the opening hours of the National Museum in Jakarta"></textarea>
+      <button type="submit" class="primary">Send to Deskline</button>
+      <p id="task-error" class="error" role="alert"></p>
+    </form>
+
+    <section class="card">
+      <h2>Recent tasks</h2>
+      <ul id="tasks" class="tasks"></ul>
+      <p id="no-tasks" class="muted" hidden>No tasks yet.</p>
+    </section>
+  </section>
+</main>
+</body>
+</html>

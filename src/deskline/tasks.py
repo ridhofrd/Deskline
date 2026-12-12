@@ -22,6 +22,9 @@ class Status(StrEnum):
 ACTIVE = (Status.QUEUED, Status.RUNNING)
 
 type _Fn[T] = Callable[[sqlite3.Connection], T]
+# Told about every change: ("task", id) when a task is created or changed,
+# ("step", id) when a line is added to its action log.
+type StoreListener = Callable[[str, int], None]
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,9 +89,17 @@ class TaskStore:
         self._conn.executescript(_SCHEMA)
         self._lock = asyncio.Lock()
         self.changed = asyncio.Event()
+        self._listeners: list[StoreListener] = []
 
     def close(self) -> None:
         self._conn.close()
+
+    def add_listener(self, listener: StoreListener) -> None:
+        self._listeners.append(listener)
+
+    def _notify(self, kind: str, task_id: int) -> None:
+        for listener in self._listeners:
+            listener(kind, task_id)
 
     async def _run[T](self, fn: _Fn[T]) -> T:
         async with self._lock:
@@ -105,6 +116,7 @@ class TaskStore:
 
         task = await self._run(op)
         self.changed.set()
+        self._notify("task", task.id)
         return task
 
     async def get(self, task_id: int) -> Task | None:
@@ -150,6 +162,7 @@ class TaskStore:
 
         await self._run(op)
         self.changed.set()
+        self._notify("task", task_id)
 
     async def add_step(self, task_id: int, note: str) -> None:
         """Append to a task's action log."""
@@ -162,6 +175,7 @@ class TaskStore:
             c.commit()
 
         await self._run(op)
+        self._notify("step", task_id)
 
     async def steps(self, task_id: int) -> list[tuple[float, str]]:
         """A task's action log, oldest first, as (unix time, note)."""
@@ -188,6 +202,8 @@ class TaskStore:
 
         ok = await self._run(op)
         self.changed.set()
+        if ok:
+            self._notify("task", task_id)
         return ok
 
     async def requeue_interrupted(self) -> int:

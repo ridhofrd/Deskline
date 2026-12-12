@@ -1,0 +1,215 @@
+"""The web dashboard: watch the agent's screen live, read the task log, stop or start tasks.
+
+Every /api route except login and me needs a valid session. All responses get strict
+security headers (see app.py), and the page renders every piece of text as plain text,
+because task results and step notes can contain words taken from untrusted web pages.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from collections.abc import AsyncIterator
+from importlib import resources
+from typing import Any, cast
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, StreamingResponse
+from pydantic import BaseModel, Field
+
+from deskline.auth import SESSION_COOKIE, SESSION_SECONDS, DashboardAuth, Login
+from deskline.live import LiveFeed
+from deskline.services import Services
+from deskline.tasks import ACTIVE, Task
+
+STATIC = resources.files("deskline") / "static"
+MAX_TASK_LENGTH = 2000
+EVENT_PING_SECONDS = 15.0
+
+router = APIRouter()
+
+
+class LoginBody(BaseModel):
+    password: str = Field(max_length=256)
+
+
+class NewTask(BaseModel):
+    description: str = Field(min_length=1, max_length=MAX_TASK_LENGTH)
+
+
+def _auth(request: Request) -> DashboardAuth:
+    return cast(DashboardAuth, request.app.state.auth)
+
+
+def _feed(request: Request) -> LiveFeed:
+    return cast(LiveFeed, request.app.state.feed)
+
+
+def _services(request: Request) -> Services:
+    return cast(Services, request.app.state.services)
+
+
+def _same_origin(request: Request) -> None:
+    """Refuse state-changing requests sent by other websites (on top of SameSite cookies)."""
+    origin = request.headers.get("origin")
+    if origin is None:
+        return
+    allowed = {
+        f"{request.url.scheme}://{request.headers.get('host', '')}",
+        _services(request).settings.public_base_url,
+    }
+    if origin.rstrip("/") not in allowed:
+        raise HTTPException(status_code=403, detail="cross-site request refused")
+
+
+def require_owner(request: Request) -> None:
+    if not _auth(request).session_is_valid(request.cookies.get(SESSION_COOKIE)):
+        raise HTTPException(status_code=401, detail="log in first")
+
+
+def _task_json(task: Task) -> dict[str, Any]:
+    return {
+        "id": task.id,
+        "description": task.description,
+        "status": str(task.status),
+        "progress": task.progress,
+        "result": task.result,
+        "created_at": task.created_at,
+        "updated_at": task.updated_at,
+    }
+
+
+# --- page ---
+
+
+@router.get("/", response_class=HTMLResponse)
+async def page() -> HTMLResponse:
+    return HTMLResponse((STATIC / "dashboard.html").read_text(encoding="utf-8"))
+
+
+@router.get("/static/{name}")
+async def static_file(name: str) -> Response:
+    types = {"dashboard.css": "text/css", "dashboard.js": "text/javascript"}
+    if name not in types:  # a fixed list: nothing else on disk can be reached
+        raise HTTPException(status_code=404)
+    return Response((STATIC / name).read_bytes(), media_type=types[name])
+
+
+# --- session ---
+
+
+@router.get("/api/me")
+async def me(request: Request) -> dict[str, Any]:
+    auth = _auth(request)
+    return {
+        "enabled": auth.enabled,
+        "logged_in": auth.session_is_valid(request.cookies.get(SESSION_COOKIE)),
+        "agent_name": _services(request).settings.agent_name,
+    }
+
+
+@router.post("/api/login", dependencies=[Depends(_same_origin)])
+async def login(body: LoginBody, request: Request, response: Response) -> dict[str, bool]:
+    auth = _auth(request)
+    result = auth.login(body.password)
+    if result is Login.LOCKED:
+        raise HTTPException(status_code=429, detail="too many attempts, try again later")
+    if result is Login.WRONG:
+        await asyncio.sleep(1)  # slows down guessing
+        raise HTTPException(status_code=401, detail="wrong password")
+    settings = _services(request).settings
+    response.set_cookie(
+        SESSION_COOKIE,
+        auth.issue(),
+        max_age=SESSION_SECONDS,
+        httponly=True,
+        samesite="strict",
+        secure=settings.public_base_url.startswith("https://") or request.url.scheme == "https",
+        path="/",
+    )
+    return {"ok": True}
+
+
+@router.post("/api/logout", dependencies=[Depends(_same_origin)])
+async def logout(response: Response) -> dict[str, bool]:
+    response.delete_cookie(SESSION_COOKIE, path="/")
+    return {"ok": True}
+
+
+# --- tasks ---
+
+
+@router.get("/api/tasks", dependencies=[Depends(require_owner)])
+async def list_tasks(request: Request) -> list[dict[str, Any]]:
+    return [_task_json(t) for t in await _services(request).store.recent(20)]
+
+
+@router.post("/api/tasks", dependencies=[Depends(require_owner), Depends(_same_origin)])
+async def create_task(body: NewTask, request: Request) -> dict[str, Any]:
+    description = body.description.strip()
+    if not description:
+        raise HTTPException(status_code=422, detail="the task is empty")
+    task = await _services(request).store.create(description, caller="dashboard")
+    return _task_json(task)
+
+
+@router.get("/api/tasks/{task_id}", dependencies=[Depends(require_owner)])
+async def get_task(task_id: int, request: Request) -> dict[str, Any]:
+    store = _services(request).store
+    task = await store.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="no such task")
+    steps = await store.steps(task_id)
+    return {**_task_json(task), "steps": [{"at": at, "note": note} for at, note in steps]}
+
+
+@router.post(
+    "/api/tasks/{task_id}/stop", dependencies=[Depends(require_owner), Depends(_same_origin)]
+)
+async def stop_task(task_id: int, request: Request) -> dict[str, Any]:
+    services = _services(request)
+    task = await services.store.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="no such task")
+    if task.status not in ACTIVE:
+        return {"stopped": False, "status": str(task.status)}
+    await services.store.cancel(task_id)
+    services.worker.cancel_current(task_id)  # stops the browser loop itself, not just the label
+    return {"stopped": True, "status": "cancelled"}
+
+
+# --- live ---
+
+
+@router.get("/api/frame.jpg", dependencies=[Depends(require_owner)])
+async def frame(request: Request) -> Response:
+    feed = _feed(request)
+    if feed.frame is None:
+        return Response(status_code=204)
+    return Response(
+        feed.frame,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "no-store", "X-Task-Id": str(feed.frame_task or "")},
+    )
+
+
+@router.get("/api/events", dependencies=[Depends(require_owner)])
+async def events(request: Request) -> StreamingResponse:
+    feed = _feed(request)
+
+    async def stream() -> AsyncIterator[str]:
+        with feed.subscribe() as queue:
+            yield "retry: 3000\n\n"
+            while not await request.is_disconnected():
+                try:
+                    event = await asyncio.wait_for(queue.get(), EVENT_PING_SECONDS)
+                except TimeoutError:
+                    yield ": ping\n\n"  # keeps tunnels and proxies from closing the stream
+                    continue
+                yield f"data: {json.dumps(event)}\n\n"
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )

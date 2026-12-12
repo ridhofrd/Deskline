@@ -14,7 +14,9 @@ Safety:
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import contextlib
 import ipaddress
 import json
 import logging
@@ -37,6 +39,7 @@ from playwright.async_api import (
 from playwright.async_api import Error as PlaywrightError
 
 from deskline.config import Settings
+from deskline.live import FrameSink
 from deskline.tasks import Task
 from deskline.worker import Executor, PlaceholderExecutor, ReportProgress, TaskFailed
 
@@ -254,10 +257,14 @@ class BrowserExecutor:
         llm: AsyncOpenAI,
         *,
         on_context: ContextHook | None = None,
+        frames: FrameSink | None = None,
+        frame_interval: float = 1.0,
     ) -> None:
         self._settings = settings
         self._llm = llm
         self._on_context = on_context
+        self._frames = frames
+        self._frame_interval = frame_interval
         self._pw: Playwright | None = None
         self._context: BrowserContext | None = None
         self._page: Page | None = None
@@ -314,8 +321,36 @@ class BrowserExecutor:
     # --- the loop ---
 
     async def run(self, task: Task, report: ReportProgress) -> str:
-        max_steps = self._settings.worker_max_steps
         page = await self._page_for_task()
+        streamer = asyncio.create_task(self._stream(page, task.id)) if self._frames else None
+        try:
+            return await self._steps(page, task, report)
+        finally:
+            if streamer is not None:
+                streamer.cancel()
+                with contextlib.suppress(asyncio.CancelledError):
+                    await streamer
+                await self._send_frame(page, task.id)  # the final state of the screen
+
+    async def _stream(self, page: Page, task_id: int) -> None:
+        """Send the screen to the dashboard about once a second, only while someone watches."""
+        while True:
+            await self._send_frame(page, task_id)
+            await asyncio.sleep(self._frame_interval)
+
+    async def _send_frame(self, page: Page, task_id: int) -> None:
+        sink = self._frames
+        if sink is None or not sink.watching or page.is_closed():
+            return
+        try:
+            jpeg = await page.screenshot(type="jpeg", quality=55, timeout=5000)
+        except PlaywrightError as exc:  # mid-navigation, closed page, etc.
+            log.debug("screenshot for the dashboard failed: %s", exc)
+            return
+        sink.put_frame(task_id, jpeg)
+
+    async def _steps(self, page: Page, task: Task, report: ReportProgress) -> str:
+        max_steps = self._settings.worker_max_steps
         history: list[ChatCompletionMessageParam] = [
             {"role": "system", "content": system_prompt(self._settings, max_steps)},
             {"role": "user", "content": f"Task: {task.description}"},
@@ -506,7 +541,9 @@ class BrowserExecutor:
             return f"error: {_short_error(exc)}", f"{name} failed", None
 
 
-def make_executor(settings: Settings, llm: AsyncOpenAI) -> Executor:
+def make_executor(
+    settings: Settings, llm: AsyncOpenAI, *, frames: FrameSink | None = None
+) -> Executor:
     if settings.worker_executor == "placeholder":
         return PlaceholderExecutor()
-    return BrowserExecutor(settings, llm)
+    return BrowserExecutor(settings, llm, frames=frames)

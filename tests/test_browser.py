@@ -12,6 +12,7 @@ from playwright.async_api import BrowserContext, Route
 
 from deskline.browser import BrowserExecutor, is_private_host
 from deskline.config import Settings
+from deskline.live import LiveFeed
 from deskline.tasks import Task, TaskStore
 from deskline.worker import TaskFailed
 from tests.conftest import FakeLLM, make_settings, text_turn, tool_turn
@@ -86,6 +87,40 @@ async def test_searches_and_finishes(settings: Settings, task: Task) -> None:
     assert '[4] input[password] "Password"' in home_view
     results_view = last_user_text(llm.completions.requests[2])
     assert "q=kettle" in results_view and "Glass kettle - $9" in results_view
+
+
+async def test_streams_the_screen_only_while_someone_watches(
+    settings: Settings, task: Task
+) -> None:
+    feed = LiveFeed()
+    turns = (
+        tool_turn("goto", {"url": "shop.test/"}),
+        tool_turn("finish", {"result": "Seen."}),
+    )
+
+    async def run_with(watching: bool) -> None:
+        executor = BrowserExecutor(
+            settings, FakeLLM(*turns).as_client(), on_context=serve_shop, frames=feed
+        )
+        try:
+            if watching:
+                with feed.subscribe():
+                    await executor.run(task, report_nothing)
+            else:
+                await executor.run(task, report_nothing)
+        finally:
+            await executor.aclose()
+
+    await run_with(watching=False)
+    assert feed.frame is None  # nobody watching: no screenshots taken
+
+    await run_with(watching=True)
+    assert feed.frame is not None and feed.frame.startswith(b"\xff\xd8")  # a JPEG
+    assert feed.frame_task == task.id
+
+
+async def report_nothing(note: str) -> None:
+    return None
 
 
 async def test_blocks_private_hosts_and_password_fields(settings: Settings, task: Task) -> None:

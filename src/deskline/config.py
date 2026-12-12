@@ -26,6 +26,9 @@ class Settings(BaseSettings):
     notify_number: str = ""
     demo_mode: bool = False
     max_pin_attempts: int = 3
+    # Password for the web dashboard (live screen, task log, stop button). The dashboard is
+    # off unless this is set, and it must be at least 12 characters.
+    dashboard_password: SecretStr = SecretStr("")
 
     # Language model (OpenAI-compatible)
     llm_base_url: str = "https://api.deepseek.com"

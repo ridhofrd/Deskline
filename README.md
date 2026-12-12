@@ -4,7 +4,7 @@ Call a phone number, tell it what you need done on your computer, hang up. Deskl
 
 Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com/) (Track 1: The Voice AI Agent) with Twilio **Conversation Relay** and any OpenAI-compatible model (DeepSeek Flash by default).
 
-> **Status: milestone 2 of 5.** Calls, security checks, the conversation, the task queue and a real browser worker work. Next: the live view on your phone. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **Status: milestone 3 of 5, in progress.** Calls, security checks, the conversation, the task queue, a real browser worker and a live dashboard work. Next: calling from the browser, then approvals by phone. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What works now
 - Unknown numbers are rejected before the call is answered. Owners pass caller ID **and** a PIN, spoken or typed on the keypad, with the call ended after 3 wrong tries.
@@ -14,6 +14,7 @@ Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com/) (Track 1:
 - **A real browser worker**: it reads each page as text, picks one action at a time (open, click, type, choose, scroll, back, screenshot) and reports a result. Every step is logged.
 - Worker safety: no local files or home-network addresses, never fills password or card fields, treats page text as untrusted, and stops before paying, sending, deleting or logging in.
 - An SMS is sent when a task finishes.
+- **A live dashboard for your phone**: the agent's screen as it works, every step, the result, a stop button and a box to send new tasks. Behind a password, with screenshots taken only while someone is watching.
 - A text chat mode for working on the persona without paying for calls.
 
 ## Setup
@@ -31,6 +32,11 @@ Only the `LLM_*` settings are required. A browser window opens when the agent wo
 uv run deskline-task "find the cheapest flight from Jakarta to Bali next Friday"   # one task
 uv run deskline-chat                                                               # talk to it
 ```
+
+### Watch it work (dashboard)
+1. Set `DASHBOARD_PASSWORD` in `.env` (12+ characters).
+2. Start the server: `uv run deskline`, then open http://localhost:8000 and sign in.
+3. To open it on your phone, put the server behind an HTTPS tunnel (next section) and open that URL.
 
 ### Take real calls
 1. Upgrade your Twilio account. Conversation Relay isn't available on free trials; hackathon participants can request a $25 promo code.
@@ -54,6 +60,7 @@ uv run pyright
 - Set `OWNER_PIN`: caller ID alone can be faked.
 - Only turn on `DEMO_MODE` while judges need access. Demo callers can chat but can't start tasks.
 - The server binds to localhost; reach it only through a tunnel.
+- The dashboard is off without a 12+ character password. Sessions are signed cookies (HttpOnly, SameSite=Strict, Secure over HTTPS) that expire after 7 days; 10 wrong passwords in 15 minutes lock sign-in for everyone until the window passes. Requests from other websites are refused, and the page only runs its own script.
 
 ## License
 MIT. See [LICENSE](LICENSE).

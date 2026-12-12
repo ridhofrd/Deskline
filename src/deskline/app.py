@@ -6,30 +6,60 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from openai import AsyncOpenAI
+from starlette.datastructures import MutableHeaders
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from deskline import dashboard
+from deskline.auth import DashboardAuth
 from deskline.browser import make_executor
 from deskline.call import CallSession
 from deskline.config import Settings, get_settings
 from deskline.frontdesk import FrontDesk, make_llm
+from deskline.live import LiveFeed
 from deskline.notify import Notifier, make_notifier
 from deskline.security import Access, caller_access, signature_is_valid
+from deskline.services import Services
 from deskline.tasks import TaskStore
 from deskline.worker import Executor, Worker, stop
 
 log = logging.getLogger(__name__)
 
+# The dashboard shows text that came from web pages, so the browser is told to run only
+# our own script and never to load anything from elsewhere.
+SECURITY_HEADERS = {
+    "Content-Security-Policy": (
+        "default-src 'self'; img-src 'self' blob:; style-src 'self'; script-src 'self'; "
+        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "no-referrer",
+}
 
-@dataclass
-class Services:
-    settings: Settings
-    store: TaskStore
-    llm: AsyncOpenAI
-    worker: Worker
+
+class SecurityHeaders:
+    """Adds SECURITY_HEADERS to every HTTP response (plain ASGI, so streams aren't buffered)."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        async def send_with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                for name, value in SECURITY_HEADERS.items():
+                    headers[name] = value
+            await send(message)
+
+        await self.app(scope, receive, send_with_headers)
 
 
 def twiml_reject() -> str:
@@ -69,16 +99,20 @@ def create_app(
     llm: AsyncOpenAI | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
+    feed = LiveFeed()
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         store = TaskStore(cfg.db_path)
+        store.add_listener(feed.on_store)
         client = llm or make_llm(cfg)
-        runner = executor or make_executor(cfg, client)
+        runner = executor or make_executor(cfg, client, frames=feed)
         worker = Worker(store, runner, notifier or make_notifier(cfg))
         worker_task = asyncio.create_task(worker.run_forever(), name="worker")
         app.state.services = Services(cfg, store, client, worker)
         log.info("Deskline ready; Twilio webhook: %s/twiml", cfg.public_base_url)
+        if app.state.auth.enabled:
+            log.info("dashboard: %s/", cfg.public_base_url)
         try:
             yield
         finally:
@@ -89,6 +123,10 @@ def create_app(
     app = FastAPI(
         title="Deskline", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
     )
+    app.state.feed = feed
+    app.state.auth = DashboardAuth(cfg)
+    app.include_router(dashboard.router)
+    app.add_middleware(SecurityHeaders)
 
     @app.get("/health")
     async def health() -> dict[str, str]:  # pyright: ignore[reportUnusedFunction]
