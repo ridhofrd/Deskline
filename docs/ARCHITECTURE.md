@@ -116,7 +116,8 @@ This program can operate a computer and runs on a public phone number. Treat it 
 | Malicious dependencies | Few dependencies, a locked `uv.lock` with hashes, `pip-audit` in CI | Partly built (minimal dependency list) |
 | Losing track of what happened | An append-only action log per task, shown live on the dashboard | Built |
 | Someone else opens the dashboard | Off unless a 12+ character password is set. Signed, expiring HttpOnly SameSite=Strict cookies; a global lockout after 10 failures in 15 minutes; requests from other origins refused | Built |
-| A web page attacks the dashboard (stored XSS through task results or step notes) | All server text is inserted as plain text, never HTML. A strict Content-Security-Policy allows only the dashboard's own script and images; framing is denied | Built |
+| A web page attacks the dashboard (stored XSS through task results or step notes) | All server text is inserted as plain text, never HTML. A strict Content-Security-Policy allows only the dashboard's own scripts (the Twilio SDK is served locally) and connections to Twilio's voice hosts; framing is denied | Built |
+| Someone else calls in as the dashboard | Voice access tokens are signed with the API key secret, issued only to a signed-in dashboard, last an hour and can only call out through the TwiML App. The webhook still checks Twilio's signature, and the `client:` identity is honoured only while browser calling is configured | Built |
 
 ## 5. Model strategy
 
@@ -133,7 +134,7 @@ This program can operate a computer and runs on a public phone number. Treat it 
 |---|---|---|
 | 1 | **Call works**: TwiML, WebSocket, PIN gate, streamed LLM replies, interruptions, task tools, SMS when a task finishes (the worker is a stand-in) | The voice experience and the security gate |
 | 2 | **Real worker** (built): sandbox user, Xvfb, Playwright browser tasks, action log | It actually does computer work |
-| 3 | **Dashboard** (built, except calling): live screenshots, task log, stop button and new tasks behind a login; next, Voice JS SDK "call from browser" | Judges can test without a phone; the "watch it work" moment |
+| 3 | **Dashboard** (built; calling awaits a real-account test): live screenshots, task log, stop button and new tasks behind a login; a Call button using the Voice JS SDK | Judges can test without a phone; the "watch it work" moment |
 | 4 | **Approvals and callbacks**: the worker pauses and Twilio calls you to approve; lessons memory; persona polish | Spoken progress updates; learning from mistakes |
 | 5 | **Hardening and submission**: systemd service, usage limits, demo mode tasks, video, write-up | Stays up through judging (Feb 4–17) |
 | 6 | *Stretch:* pendant client through the phone app and the Twilio Voice SDK | Custom hardware |

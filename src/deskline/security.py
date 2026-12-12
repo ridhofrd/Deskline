@@ -10,6 +10,12 @@ from twilio.request_validator import RequestValidator
 
 from deskline.config import Settings
 
+# The identity in dashboard access tokens. Twilio reports calls from the dashboard as coming
+# from "client:<identity>", and only this server can sign tokens for it (with the API key
+# secret), after the owner has signed in with the dashboard password.
+BROWSER_IDENTITY = "deskline_owner"
+BROWSER_CALLER = f"client:{BROWSER_IDENTITY}"
+
 
 class Access(StrEnum):
     OWNER = "owner"
@@ -21,12 +27,25 @@ def caller_access(caller: str, settings: Settings) -> Access:
     """Decide what a caller may do, from their caller ID.
 
     Caller ID can be spoofed, so owners must also pass the PIN when one is set.
+    Calls from the dashboard are the owner's: the dashboard password already proved it.
     """
+    if is_browser_caller(caller, settings):
+        return Access.OWNER
     if caller in settings.owner_numbers:
         return Access.OWNER
     if settings.demo_mode:
         return Access.DEMO
     return Access.DENIED
+
+
+def is_browser_caller(caller: str, settings: Settings) -> bool:
+    """A call placed from the signed-in dashboard (only when browser calling is set up)."""
+    return settings.browser_calling_ready and caller == BROWSER_CALLER
+
+
+def needs_pin(caller: str, settings: Settings) -> bool:
+    """Owners calling by phone say their PIN first; dashboard callers already signed in."""
+    return bool(settings.owner_pin.get_secret_value()) and not is_browser_caller(caller, settings)
 
 
 def signature_is_valid(

@@ -72,6 +72,8 @@ button:disabled { opacity: 0.6; cursor: default; }
   font-size: 17px;
   font-weight: 700;
 }
+.secondary { background: var(--line); color: var(--text); font-weight: 600; padding: 11px 14px; }
+.secondary[aria-pressed="true"] { background: var(--warn); color: #0b0d12; }
 .link { background: none; color: var(--muted); padding: 8px 0 8px 12px; font-size: 14px; }
 
 .top { display: flex; align-items: center; justify-content: space-between; }
@@ -156,3 +158,17 @@ button:disabled { opacity: 0.6; cursor: default; }
 .s-done { background: var(--ok); }
 .s-failed { background: var(--bad); }
 .s-cancelled { background: var(--muted); }
+
+.call-row { display: flex; align-items: center; gap: 10px; }
+.call-text { flex: 1; min-width: 0; }
+.call-text .meta { margin: 2px 0 0; }
+.call-btn {
+  background: var(--ok);
+  color: #0b0d12;
+  font-weight: 700;
+  padding: 12px 20px;
+  min-width: 96px;
+}
+.call-btn.hangup { background: var(--bad); color: #fff; }
+.call-btn.busy { background: var(--line); color: var(--muted); }
+#call .error { margin-top: 10px; }

@@ -16,15 +16,27 @@ from typing import Any, cast
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from twilio.jwt.access_token import AccessToken
+from twilio.jwt.access_token.grants import VoiceGrant
 
 from deskline.auth import SESSION_COOKIE, SESSION_SECONDS, DashboardAuth, Login
+from deskline.config import Settings
 from deskline.live import LiveFeed
+from deskline.security import BROWSER_IDENTITY
 from deskline.services import Services
 from deskline.tasks import ACTIVE, Task
 
 STATIC = resources.files("deskline") / "static"
 MAX_TASK_LENGTH = 2000
 EVENT_PING_SECONDS = 15.0
+VOICE_TOKEN_SECONDS = 3600  # the page asks for a new one before it runs out
+
+# Files the page may load, and nothing else on disk: name -> (path under static/, type).
+STATIC_FILES = {
+    "dashboard.css": ("dashboard.css", "text/css"),
+    "dashboard.js": ("dashboard.js", "text/javascript"),
+    "twilio-voice.min.js": ("vendor/twilio-voice.min.js", "text/javascript"),
+}
 
 router = APIRouter()
 
@@ -89,10 +101,14 @@ async def page() -> HTMLResponse:
 
 @router.get("/static/{name}")
 async def static_file(name: str) -> Response:
-    types = {"dashboard.css": "text/css", "dashboard.js": "text/javascript"}
-    if name not in types:  # a fixed list: nothing else on disk can be reached
+    if name not in STATIC_FILES:  # a fixed list: nothing else on disk can be reached
         raise HTTPException(status_code=404)
-    return Response((STATIC / name).read_bytes(), media_type=types[name])
+    path, media_type = STATIC_FILES[name]
+    return Response(
+        (STATIC / path).read_bytes(),
+        media_type=media_type,
+        headers={"Cache-Control": "no-cache"},  # revalidate, so updates show up at once
+    )
 
 
 # --- session ---
@@ -105,6 +121,7 @@ async def me(request: Request) -> dict[str, Any]:
         "enabled": auth.enabled,
         "logged_in": auth.session_is_valid(request.cookies.get(SESSION_COOKIE)),
         "agent_name": _services(request).settings.agent_name,
+        "calling": _services(request).settings.browser_calling_ready,
     }
 
 
@@ -176,6 +193,39 @@ async def stop_task(task_id: int, request: Request) -> dict[str, Any]:
     await services.store.cancel(task_id)
     services.worker.cancel_current(task_id)  # stops the browser loop itself, not just the label
     return {"stopped": True, "status": "cancelled"}
+
+
+# --- calling from the browser ---
+
+
+def voice_token(settings: Settings, ttl: int = VOICE_TOKEN_SECONDS) -> str:
+    """A Twilio access token that lets this browser place calls through the TwiML App.
+
+    It can only call out (no incoming calls), and only as the owner's dashboard identity.
+    """
+    token = AccessToken(
+        settings.twilio_account_sid,
+        settings.twilio_api_key_sid,
+        settings.twilio_api_key_secret.get_secret_value(),
+        identity=BROWSER_IDENTITY,
+        ttl=ttl,
+    )
+    token.add_grant(  # pyright: ignore[reportUnknownMemberType]
+        VoiceGrant(outgoing_application_sid=settings.twilio_twiml_app_sid, incoming_allow=False)
+    )
+    return str(token.to_jwt())  # pyright: ignore[reportUnknownMemberType, reportUnknownArgumentType]
+
+
+@router.post("/api/voice-token", dependencies=[Depends(require_owner), Depends(_same_origin)])
+async def new_voice_token(request: Request) -> Response:
+    settings = _services(request).settings
+    if not settings.browser_calling_ready:
+        raise HTTPException(status_code=503, detail="browser calling is not set up")
+    return Response(
+        json.dumps({"token": voice_token(settings), "ttl": VOICE_TOKEN_SECONDS}),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 # --- live ---

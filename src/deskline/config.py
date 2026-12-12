@@ -19,6 +19,12 @@ class Settings(BaseSettings):
     twilio_phone_number: str = ""
     public_base_url: str = "http://localhost:8000"
     verify_twilio_signature: bool = True
+    # Calling Deskline from the dashboard (browser calling). All three must be set:
+    # an API key (SK...) and its secret, and a TwiML App (AP...) whose Voice URL is
+    # <PUBLIC_BASE_URL>/twiml.
+    twilio_api_key_sid: str = ""
+    twilio_api_key_secret: SecretStr = SecretStr("")
+    twilio_twiml_app_sid: str = ""
 
     # Access control
     owner_numbers: Annotated[frozenset[str], NoDecode] = frozenset()
@@ -96,6 +102,20 @@ class Settings(BaseSettings):
             and "xxxx" not in sid
             and token not in ("", "change-me")
             and bool(self.twilio_phone_number)
+        )
+
+    @property
+    def browser_calling_ready(self) -> bool:
+        """The dashboard can place calls: real account, API key and TwiML App are set."""
+        sid = self.twilio_account_sid
+        return (
+            sid.startswith("AC")
+            and "xxxx" not in sid
+            and self.twilio_api_key_sid.startswith("SK")
+            and "xxxx" not in self.twilio_api_key_sid
+            and bool(self.twilio_api_key_secret.get_secret_value())
+            and self.twilio_twiml_app_sid.startswith("AP")
+            and "xxxx" not in self.twilio_twiml_app_sid
         )
 
     @property

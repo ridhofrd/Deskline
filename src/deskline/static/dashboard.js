@@ -68,6 +68,7 @@ function debounce(fn, ms) {
 // --- sign in / out ---
 
 function signedOut() {
+  endCallSession();
   if (state.events) state.events.close();
   state.events = null;
   $("password").value = "";
@@ -83,7 +84,7 @@ $("login-form").addEventListener("submit", async (event) => {
     const res = await api("/api/login", { method: "POST", body: { password: $("password").value } });
     if (res.ok) {
       $("password").value = "";
-      await startDashboard();
+      await startDashboard(await (await fetch("/api/me")).json());
     } else if (res.status === 429) {
       $("login-error").textContent = "Too many attempts. Try again in a few minutes.";
     } else {
@@ -213,6 +214,183 @@ $("new-task").addEventListener("submit", async (event) => {
   }
 });
 
+// --- calling from the browser (Twilio Voice SDK) ---
+// The SDK is served from this server and only loaded when the first call starts.
+// Its ring and hang-up sounds come from sdk.twilio.com, which the page's policy allows.
+
+const call = { sdk: null, device: null, active: null, timer: null, startedAt: 0, attempt: 0 };
+const TOKEN_ERRORS = new Set([20101, 20104, 31204, 31205]); // bad or expired access token
+
+function loadVoiceSdk() {
+  if (!call.sdk) {
+    call.sdk = new Promise((resolve, reject) => {
+      const script = document.createElement("script");
+      script.src = "/static/twilio-voice.min.js";
+      script.onload = () =>
+        window.Twilio && window.Twilio.Device ? resolve(window.Twilio) : reject(new Error("no SDK"));
+      script.onerror = () => reject(new Error("no SDK"));
+      document.head.append(script);
+    }).catch((error) => {
+      call.sdk = null; // try again on the next click
+      throw error;
+    });
+  }
+  return call.sdk;
+}
+
+async function voiceToken() {
+  const res = await api("/api/voice-token", { method: "POST" });
+  if (!res.ok) throw new Error(`token ${res.status}`);
+  return (await res.json()).token;
+}
+
+async function voiceDevice() {
+  if (call.device) return call.device;
+  const Twilio = await loadVoiceSdk();
+  const device = new Twilio.Device(await voiceToken(), { closeProtection: true, logLevel: "error" });
+  device.on("tokenWillExpire", async () => {
+    try {
+      device.updateToken(await voiceToken());
+    } catch {
+      // the next call fetches a fresh device and token
+    }
+  });
+  device.on("error", (error) => {
+    if (!call.active) callError(error);
+    if (TOKEN_ERRORS.has(error && error.code) && call.device === device) {
+      // The SDK leaves the pending call waiting forever here, so give up on it ourselves.
+      // The next press starts over with a fresh token.
+      call.attempt += 1;
+      device.destroy();
+      call.device = null;
+      if (!call.active) callEnded();
+    }
+  });
+  call.device = device;
+  return device;
+}
+
+function callError(error) {
+  const code = error && error.code;
+  // A failed call can report several errors; keep the first one that says what went wrong.
+  if (!code && $("call-error").textContent) return;
+  const name = error && (error.name || (error.originalError && error.originalError.name));
+  let text = "Couldn't connect the call. Try again.";
+  if (code === 31401 || code === 31208 || name === "NotAllowedError") {
+    text = "Allow microphone access for this page, then call again.";
+  } else if (code === 31402 || name === "NotFoundError") {
+    text = "No microphone found on this device.";
+  } else if (TOKEN_ERRORS.has(code)) {
+    text = "The call key was refused. Check the Twilio API key settings.";
+  } else if (code) {
+    text = `Couldn't connect the call (Twilio error ${code}).`;
+  }
+  $("call-error").textContent = text;
+}
+
+function setCallUi(phase) {
+  const button = $("call-button");
+  const mute = $("mute");
+  button.classList.toggle("hangup", phase === "connecting" || phase === "talking");
+  button.classList.toggle("busy", phase === "loading");
+  button.disabled = phase === "loading";
+  button.textContent = { idle: "Call", loading: "…", connecting: "Cancel", talking: "Hang up" }[phase];
+  mute.hidden = phase !== "talking";
+  if (phase !== "talking") {
+    mute.setAttribute("aria-pressed", "false");
+    mute.textContent = "Mute";
+  }
+  clearInterval(call.timer);
+  if (phase === "talking") {
+    call.startedAt = Date.now();
+    const tick = () => {
+      const seconds = Math.floor((Date.now() - call.startedAt) / 1000);
+      const mm = String(Math.floor(seconds / 60));
+      const ss = String(seconds % 60).padStart(2, "0");
+      $("call-status").textContent = `On the call · ${mm}:${ss}`;
+    };
+    tick();
+    call.timer = setInterval(tick, 1000);
+  } else {
+    $("call-status").textContent = {
+      idle: "Uses this device's microphone. No phone needed.",
+      loading: "Getting ready…",
+      connecting: "Connecting…",
+    }[phase];
+  }
+}
+
+function callEnded() {
+  call.active = null;
+  setCallUi("idle");
+}
+
+function endCallSession() {
+  call.attempt += 1;
+  if (call.active) call.active.disconnect();
+  if (call.device) call.device.destroy();
+  call.active = null;
+  call.device = null;
+  clearInterval(call.timer);
+}
+
+$("call-button").addEventListener("click", async () => {
+  if (call.active) {
+    call.active.disconnect();
+    return;
+  }
+  $("call-error").textContent = "";
+  setCallUi("loading");
+  const attempt = ++call.attempt;
+  try {
+    const device = await voiceDevice();
+    const active = await device.connect();
+    if (attempt !== call.attempt) {
+      active.disconnect(); // given up on while it was connecting
+      return;
+    }
+    call.active = active;
+    setCallUi("connecting");
+    active.on("accept", () => setCallUi("talking"));
+    active.on("disconnect", callEnded);
+    active.on("cancel", callEnded);
+    active.on("reject", callEnded);
+    active.on("error", (error) => {
+      callError(error);
+      callEnded();
+    });
+  } catch (error) {
+    if (attempt !== call.attempt) return;
+    callError(error);
+    callEnded();
+  }
+});
+
+$("mute").addEventListener("click", () => {
+  if (!call.active) return;
+  const muted = !call.active.isMuted();
+  call.active.mute(muted);
+  $("mute").setAttribute("aria-pressed", String(muted));
+  $("mute").textContent = muted ? "Unmute" : "Mute";
+});
+
+function setUpCalling(me) {
+  const card = $("call");
+  card.hidden = false;
+  $("call-name").textContent = me.agent_name;
+  if (!me.calling) {
+    $("call-button").hidden = true;
+    $("call-status").textContent =
+      "Calling from the browser isn't set up. Add the Twilio API key and TwiML App to .env (see the README).";
+  } else if (!window.isSecureContext) {
+    $("call-button").hidden = true;
+    $("call-status").textContent = "Calling needs HTTPS. Open this page through your tunnel address.";
+  } else {
+    $("call-button").hidden = false;
+    setCallUi(call.active ? "talking" : "idle");
+  }
+}
+
 // --- live screen ---
 
 async function loadFrame() {
@@ -275,8 +453,9 @@ function connectEvents() {
 
 // --- start ---
 
-async function startDashboard() {
+async function startDashboard(me) {
   show("view-dash");
+  setUpCalling(me);
   await refreshTasks();
   connectEvents();
   requestFrame(0); // the last screen, if there is one
@@ -288,7 +467,7 @@ async function boot() {
     $("agent-name").textContent = me.agent_name;
     document.title = me.agent_name;
     if (!me.enabled) show("view-off");
-    else if (me.logged_in) await startDashboard();
+    else if (me.logged_in) await startDashboard(me);
     else show("view-login");
   } catch {
     $("view-loading").querySelector("p").textContent = "Couldn't reach Deskline. Retrying…";

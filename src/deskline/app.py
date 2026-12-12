@@ -21,7 +21,7 @@ from deskline.config import Settings, get_settings
 from deskline.frontdesk import FrontDesk, make_llm
 from deskline.live import LiveFeed
 from deskline.notify import Notifier, make_notifier
-from deskline.security import Access, caller_access, signature_is_valid
+from deskline.security import Access, caller_access, needs_pin, signature_is_valid
 from deskline.services import Services
 from deskline.tasks import TaskStore
 from deskline.worker import Executor, Worker, stop
@@ -29,11 +29,18 @@ from deskline.worker import Executor, Worker, stop
 log = logging.getLogger(__name__)
 
 # The dashboard shows text that came from web pages, so the browser is told to run only
-# our own script and never to load anything from elsewhere.
+# our own scripts (the Twilio Voice SDK is served from here too) and to connect nowhere
+# except here and the Twilio hosts that browser calling needs: call signalling, call-quality
+# reports, and the SDK's ring and hang-up sounds. Call audio itself is WebRTC, which this
+# policy doesn't cover.
+TWILIO_SOUNDS = "https://sdk.twilio.com"
+TWILIO_VOICE_HOSTS = f"wss://voice-js.roaming.twilio.com https://eventgw.twilio.com {TWILIO_SOUNDS}"
 SECURITY_HEADERS = {
     "Content-Security-Policy": (
-        "default-src 'self'; img-src 'self' blob:; style-src 'self'; script-src 'self'; "
-        "connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+        "default-src 'self'; img-src 'self' blob:; "
+        f"media-src 'self' blob: {TWILIO_SOUNDS}; style-src 'self'; "
+        f"script-src 'self'; connect-src 'self' {TWILIO_VOICE_HOSTS}; "
+        "frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
     ),
     "X-Content-Type-Options": "nosniff",
     "X-Frame-Options": "DENY",
@@ -66,8 +73,8 @@ def twiml_reject() -> str:
     return '<?xml version="1.0" encoding="UTF-8"?><Response><Reject/></Response>'
 
 
-def twiml_relay(settings: Settings, access: Access) -> str:
-    if access is Access.OWNER and settings.owner_pin.get_secret_value():
+def twiml_relay(settings: Settings, access: Access, caller: str = "") -> str:
+    if access is Access.OWNER and needs_pin(caller, settings):
         greeting = f"Hi, it's {settings.agent_name}. Please say or key in your PIN."
     elif access is Access.OWNER:
         greeting = f"Hi, it's {settings.agent_name}. What should I work on?"
@@ -139,8 +146,9 @@ def create_app(
         if not signature_is_valid(cfg, url, form, request.headers.get("X-Twilio-Signature")):
             log.warning("rejected /twiml request with a bad signature")
             return Response(status_code=403)
-        access = caller_access(form.get("From", ""), cfg)
-        body = twiml_reject() if access is Access.DENIED else twiml_relay(cfg, access)
+        caller = form.get("From", "")
+        access = caller_access(caller, cfg)
+        body = twiml_reject() if access is Access.DENIED else twiml_relay(cfg, access, caller)
         return Response(content=body, media_type="application/xml")
 
     @app.websocket("/relay")

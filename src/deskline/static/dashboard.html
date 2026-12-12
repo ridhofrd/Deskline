@@ -38,6 +38,18 @@
       <button id="logout" class="link" type="button">Sign out</button>
     </header>
 
+    <section id="call" class="card" hidden>
+      <div class="call-row">
+        <div class="call-text">
+          <h2>Talk to <span id="call-name">Deskline</span></h2>
+          <p id="call-status" class="meta">Uses this device's microphone. No phone needed.</p>
+        </div>
+        <button id="mute" class="secondary" type="button" hidden>Mute</button>
+        <button id="call-button" class="call-btn" type="button">Call</button>
+      </div>
+      <p id="call-error" class="error" role="alert"></p>
+    </section>
+
     <div class="screen" aria-live="off">
       <img id="frame" alt="The agent's browser, live" hidden>
       <p id="screen-empty" class="muted">The agent's screen appears here while it works.</p>

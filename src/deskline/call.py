@@ -11,7 +11,7 @@ from enum import StrEnum
 from deskline import relay_protocol as rp
 from deskline.config import Settings
 from deskline.frontdesk import FrontDesk
-from deskline.security import Access, digits_from_speech, pin_matches
+from deskline.security import Access, digits_from_speech, needs_pin, pin_matches
 
 log = logging.getLogger(__name__)
 
@@ -74,8 +74,8 @@ class CallSession:
             return
         owner = access is Access.OWNER
         self._desk = self._make_front_desk(msg.caller, owner)
-        needs_pin = owner and bool(self._settings.owner_pin.get_secret_value())
-        self.phase = Phase.PIN if needs_pin else Phase.TALKING
+        pin_first = owner and needs_pin(msg.caller, self._settings)
+        self.phase = Phase.PIN if pin_first else Phase.TALKING
 
     async def _on_speech(self, text: str) -> None:
         text = text.strip()
@@ -151,4 +151,6 @@ class CallSession:
 
 def _mask(number: str) -> str:
     """Log only the last 4 digits of phone numbers."""
+    if number.startswith("client:"):
+        return "the dashboard"
     return f"…{number[-4:]}" if len(number) > 4 else "…"
