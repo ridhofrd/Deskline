@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import logging
 import sys
 
@@ -98,7 +99,15 @@ async def _task(description: str) -> int:
         store.close()
 
 
+def _safe_console() -> None:
+    """Never crash on a character the console can't show (e.g. Windows cp1252 pipes)."""
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(errors="replace")
+
+
 def main() -> None:
+    _safe_console()
     logging.basicConfig(level=logging.WARNING)
     asyncio.run(_chat())
 
@@ -109,6 +118,7 @@ def main_task() -> None:
     )
     parser.add_argument("description", nargs="+", help="what to do, in plain words")
     args = parser.parse_args()
+    _safe_console()
     logging.basicConfig(level=logging.WARNING)
     sys.exit(asyncio.run(_task(" ".join(args.description))))
 
