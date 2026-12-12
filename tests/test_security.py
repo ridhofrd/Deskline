@@ -5,6 +5,7 @@ from pathlib import Path
 from pydantic import SecretStr
 
 from deskline.config import Settings
+from deskline.notify import LogNotifier, make_notifier
 from deskline.security import (
     Access,
     caller_access,
@@ -46,3 +47,21 @@ def test_signature(tmp_path: Path) -> None:
     assert signature_is_valid(settings, url, params, good)
     assert not signature_is_valid(settings, url, {**params, "From": STRANGER}, good)
     assert not signature_is_valid(settings, url, params, None)
+
+
+def test_placeholder_twilio_settings_do_not_count(tmp_path: Path) -> None:
+    placeholders = make_settings(
+        tmp_path,
+        twilio_account_sid="ACxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        twilio_auth_token=SecretStr("change-me"),
+        twilio_phone_number="+15550000000",
+        notify_number="+6281234567890",
+    )
+    assert not placeholders.twilio_ready
+    assert isinstance(make_notifier(placeholders), LogNotifier)
+    real = make_settings(
+        tmp_path,
+        twilio_account_sid="AC" + "1" * 32,
+        twilio_phone_number="+15550000000",
+    )
+    assert real.twilio_ready

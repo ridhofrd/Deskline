@@ -50,7 +50,7 @@ class SmsNotifier:
 
 
 def make_notifier(settings: Settings) -> Notifier:
-    if settings.twilio_account_sid and settings.notify_number and settings.twilio_phone_number:
+    if settings.twilio_ready and settings.notify_number:
         return SmsNotifier(settings)
     log.warning("Twilio SMS not configured; task reports will only be logged")
     return LogNotifier()

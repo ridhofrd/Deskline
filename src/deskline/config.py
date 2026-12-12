@@ -84,6 +84,18 @@ class Settings(BaseSettings):
         return "ws://" + base.removeprefix("http://") + "/relay"
 
     @property
+    def twilio_ready(self) -> bool:
+        """Real Twilio credentials are set (not the placeholders from .env.example)."""
+        sid = self.twilio_account_sid
+        token = self.twilio_auth_token.get_secret_value()
+        return (
+            sid.startswith("AC")
+            and "xxxx" not in sid
+            and token not in ("", "change-me")
+            and bool(self.twilio_phone_number)
+        )
+
+    @property
     def db_path(self) -> Path:
         return self.data_dir / "deskline.sqlite3"
 

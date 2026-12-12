@@ -20,6 +20,8 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s"
     )
+    # Twilio's client logs every request's headers at INFO; keep the log readable.
+    logging.getLogger("twilio.http_client").setLevel(logging.WARNING)
     uvicorn.run(create_app(), host=args.host, port=args.port, proxy_headers=True)
 
 
