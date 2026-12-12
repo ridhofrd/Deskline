@@ -22,6 +22,8 @@ from deskline.tasks import ACTIVE, Task, TaskStore
 log = logging.getLogger(__name__)
 
 MAX_TOOL_ROUNDS = 3
+# Said when the model returns nothing, so a caller never hears dead air.
+FALLBACK_REPLY = "Sorry, I lost my train of thought. Could you say that again?"
 
 
 def system_prompt(settings: Settings, *, owner: bool) -> str:
@@ -128,10 +130,12 @@ class FrontDesk:
     async def reply(self, user_text: str) -> AsyncIterator[str]:
         """Stream the spoken reply to what the caller said, running tools as needed."""
         self.messages.append({"role": "user", "content": user_text})
+        said_before = False  # text from an earlier round, before a tool call
         for _ in range(MAX_TOOL_ROUNDS + 1):
             spoken: list[str] = []
             reasoning: list[str] = []
             calls: dict[int, _PendingCall] = {}
+            finish: str | None = None
             stream = await self.llm.chat.completions.create(
                 model=self.settings.llm_model,
                 messages=self.messages,
@@ -143,12 +147,15 @@ class FrontDesk:
             async for chunk in stream:
                 if not chunk.choices:
                     continue
+                finish = chunk.choices[0].finish_reason or finish
                 delta = chunk.choices[0].delta
                 # DeepSeek's thinking mode streams its reasoning in a non-standard field.
                 thought = getattr(delta, "reasoning_content", None)
                 if isinstance(thought, str):
                     reasoning.append(thought)
                 if delta.content:
+                    if said_before and not spoken and not delta.content[0].isspace():
+                        yield " "  # "Let me check." + "Found it." must not run together
                     spoken.append(delta.content)
                     yield delta.content
                 for tc in delta.tool_calls or []:
@@ -159,6 +166,18 @@ class FrontDesk:
                         pending.name = tc.function.name
                     if tc.function and tc.function.arguments:
                         pending.arguments += tc.function.arguments
+
+            if not calls and not spoken:
+                # Reasoning models can spend the whole token budget thinking (finish_reason
+                # "length") and say nothing. Never leave the caller in silence.
+                log.warning(
+                    "empty reply for caller %s (finish_reason=%s); if 'length', raise "
+                    "LLM_MAX_TOKENS or lower the model's reasoning effort",
+                    self.caller,
+                    finish,
+                )
+                spoken.append(FALLBACK_REPLY)
+                yield FALLBACK_REPLY
 
             assistant: dict[str, Any] = {"role": "assistant", "content": "".join(spoken)}
             if reasoning:
@@ -177,6 +196,7 @@ class FrontDesk:
             self.messages.append(cast(ChatCompletionMessageParam, assistant))
             if not calls:
                 return
+            said_before = said_before or bool(spoken)
             for c in calls.values():
                 result = await self._run_tool(c.name, c.arguments)
                 self.messages.append({"role": "tool", "tool_call_id": c.id, "content": result})

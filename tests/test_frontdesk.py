@@ -5,7 +5,7 @@ from collections.abc import AsyncIterator
 import pytest
 
 from deskline.config import Settings
-from deskline.frontdesk import FrontDesk
+from deskline.frontdesk import FALLBACK_REPLY, FrontDesk
 from deskline.tasks import Status, TaskStore
 from tests.conftest import FakeLLM, text_turn, tool_turn
 
@@ -45,6 +45,23 @@ async def test_bad_tool_arguments_do_not_crash(settings: Settings, store: TaskSt
     assert await say(desk, "cancel it") == "Which task?"
     assert desk.messages[-2]["role"] == "tool"
     assert str(desk.messages[-2].get("content", "")).startswith("error")
+
+
+async def test_text_around_a_tool_call_is_spaced(settings: Settings, store: TaskStore) -> None:
+    llm = FakeLLM(
+        [{"content": "Let me check."}, *tool_turn("task_status", {})],
+        text_turn("No tasks yet."),
+    )
+    desk = FrontDesk(settings=settings, store=store, llm=llm.as_client(), caller="x", owner=True)
+    assert await say(desk, "anything running?") == "Let me check. No tasks yet."
+
+
+async def test_empty_reply_is_never_silent(settings: Settings, store: TaskStore) -> None:
+    # A reasoning model that spends its whole budget thinking returns no text at all.
+    llm = FakeLLM([{"content": ""}])
+    desk = FrontDesk(settings=settings, store=store, llm=llm.as_client(), caller="x", owner=True)
+    assert await say(desk, "what do you see?") == FALLBACK_REPLY
+    assert desk.messages[-1] == {"role": "assistant", "content": FALLBACK_REPLY}
 
 
 async def test_interrupt_keeps_only_what_was_heard(settings: Settings, store: TaskStore) -> None:

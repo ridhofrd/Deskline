@@ -31,7 +31,9 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.deepseek.com"
     llm_api_key: SecretStr = SecretStr("")
     llm_model: str = "deepseek-flash"
-    llm_max_tokens: int = 300
+    # Upper limit per reply. The prompt keeps replies short; the headroom is for models that
+    # reason before answering (that reasoning counts against this limit).
+    llm_max_tokens: int = 1000
     # Extra JSON merged into every request, for provider-specific options.
     # DeepSeek thinks before answering by default, which leaves silence on a phone call,
     # so the default turns that off. Set LLM_EXTRA_BODY={} for providers that reject it.
