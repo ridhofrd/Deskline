@@ -8,9 +8,13 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import contextlib
 import io
 import logging
 import sys
+import threading
+from collections.abc import Coroutine
+from typing import Any
 
 from deskline.browser import make_executor
 from deskline.config import get_settings
@@ -32,6 +36,35 @@ class _PrintNotifier:
         print(f"\n[sms] {text}\n", flush=True)
 
 
+async def _ask(prompt: str) -> str:
+    """input() on a daemon thread.
+
+    asyncio.to_thread would use a normal thread, and Python waits for those before it exits,
+    so Ctrl+C at the prompt hung until someone pressed Enter. A daemon thread is left behind.
+    """
+    loop = asyncio.get_running_loop()
+    answer: asyncio.Future[str] = loop.create_future()
+
+    def settle(text: str | None, error: BaseException | None) -> None:
+        if answer.done():
+            return
+        if error is not None:
+            answer.set_exception(error)
+        else:
+            answer.set_result(text or "")
+
+    def read() -> None:
+        try:
+            text, error = input(prompt), None
+        except BaseException as exc:  # EOFError, or KeyboardInterrupt on some consoles
+            text, error = None, exc
+        with contextlib.suppress(RuntimeError):  # the loop already closed: we are exiting
+            loop.call_soon_threadsafe(settle, text, error)
+
+    threading.Thread(target=read, name="deskline-input", daemon=True).start()
+    return await answer
+
+
 async def _chat() -> None:
     settings = get_settings()
     store = _EchoStore(settings.db_path)
@@ -50,7 +83,7 @@ async def _chat() -> None:
     print(f"Talking to {settings.agent_name} ({settings.llm_model}). Ctrl+C or 'quit' to exit.\n")
     try:
         while True:
-            text = (await asyncio.to_thread(input, "you> ")).strip()
+            text = (await _ask("you> ")).strip()
             if text.lower() in {"quit", "exit"}:
                 break
             if not text:
@@ -59,9 +92,10 @@ async def _chat() -> None:
             async for token in desk.reply(text):
                 print(token, end="", flush=True)
             print("\n")
-    except (KeyboardInterrupt, EOFError):
-        pass
+    except (KeyboardInterrupt, EOFError, asyncio.CancelledError):
+        pass  # Ctrl+C or Ctrl+D/Ctrl+Z: leave quietly
     finally:
+        print("\nBye.", flush=True)
         await stop(worker_task)
         await executor.aclose()
         store.close()
@@ -106,10 +140,31 @@ def _safe_console() -> None:
             stream.reconfigure(errors="replace")
 
 
+_DRIVER_GONE = "Connection closed while reading from the driver"
+
+
+def _hide_driver_exit(loop: asyncio.AbstractEventLoop, context: dict[str, Any]) -> None:
+    # On Windows, Ctrl+C also stops Playwright's driver process, and Playwright leaves an
+    # unread error about it behind. That is expected on exit; report everything else.
+    if _DRIVER_GONE in str(context.get("exception", "")):
+        return
+    loop.default_exception_handler(context)
+
+
+def _run(main: Coroutine[Any, Any, int | None]) -> int:
+    """asyncio.run, but Ctrl+C ends quietly with exit code 130 instead of a traceback."""
+    try:
+        with asyncio.Runner() as runner:
+            runner.get_loop().set_exception_handler(_hide_driver_exit)
+            return runner.run(main) or 0
+    except KeyboardInterrupt:
+        return 130
+
+
 def main() -> None:
     _safe_console()
     logging.basicConfig(level=logging.WARNING)
-    asyncio.run(_chat())
+    _run(_chat())
 
 
 def main_task() -> None:
@@ -120,7 +175,7 @@ def main_task() -> None:
     args = parser.parse_args()
     _safe_console()
     logging.basicConfig(level=logging.WARNING)
-    sys.exit(asyncio.run(_task(" ".join(args.description))))
+    sys.exit(_run(_task(" ".join(args.description))))
 
 
 if __name__ == "__main__":

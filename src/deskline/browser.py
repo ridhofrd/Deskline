@@ -298,13 +298,16 @@ class BrowserExecutor:
         return self._page
 
     async def aclose(self) -> None:
-        if self._context is not None:
-            await self._context.close()
-            self._context = None
-        if self._pw is not None:
-            await self._pw.stop()
-            self._pw = None
-        self._page = None
+        # The browser may already be gone: on Windows, Ctrl+C in the terminal also stops
+        # Playwright's driver process. Closing should still finish quietly.
+        context, pw = self._context, self._pw
+        self._context = self._pw = self._page = None
+        if context is not None:
+            with contextlib.suppress(PlaywrightError):
+                await context.close()
+        if pw is not None:
+            with contextlib.suppress(PlaywrightError):
+                await pw.stop()
 
     async def _guard(self, route: Route) -> None:
         url = route.request.url
