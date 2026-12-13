@@ -4,7 +4,7 @@ Call a phone number, tell it what you need done on your computer, hang up. Deskl
 
 Outside services stay at the edge, so any of them can be replaced without touching the core. Today voice and texts run on Twilio (**Conversation Relay** and SMS), and the thinking runs on any OpenAI-compatible model: a paid API, a free tier or a model on your own machine.
 
-> **Status: early development.** Calls, security checks, the conversation, the task queue, a real browser worker and a live dashboard work. Calling from the dashboard is built and waits for its first test on a real Twilio account. Next: approvals by phone. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **Status: early development.** Calls, security checks, the conversation, the task queue, a real browser worker and a live dashboard work. Calling from the dashboard is built and waits for its first test on a real Twilio account. Next: approvals for risky actions, shared folders, a terminal app, and taking over from the agent by hand. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## How it works
 
@@ -114,6 +114,7 @@ uv run pyright
 - Set `OWNER_PIN`: caller ID alone can be faked.
 - Only turn on `DEMO_MODE` while you want other people to try it. Demo callers can chat but can't start tasks.
 - The server binds to localhost; reach it only through a tunnel.
+- Make only `/twiml` and `/relay` public (Twilio needs them) and keep the dashboard on a private network, e.g. Tailscale Serve. With Cloudflare Tunnel, add `path: ^/(twiml|relay)$` to the public hostname's ingress rule so every other path returns 404.
 - The dashboard is off without a 12+ character password. Sessions are signed cookies (HttpOnly, SameSite=Strict, Secure over HTTPS) that expire after 7 days; 10 wrong passwords in 15 minutes lock sign-in for everyone until the window passes. Requests from other websites are refused, and the page only runs its own script.
 - Dashboard calling uses access tokens that last an hour, can only place calls (not receive them) through your TwiML App, and are handed out only to a signed-in dashboard. The Twilio SDK is served by Deskline itself (see `src/deskline/static/vendor/`), and the page may connect only to Twilio's call-signalling, call-quality and sound hosts.
 

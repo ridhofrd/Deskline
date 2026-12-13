@@ -15,7 +15,7 @@ Deskline is a computer-use agent that lives on a spare Linux laptop. You give it
 - Safe enough to leave running at home for months.
 
 **Non-goals for now**
-- Controlling the owner's real desktop session. The agent only gets its own sandbox.
+- Controlling the owner's real desktop session or home folder. The agent only gets its own sandbox, plus folders the owner explicitly shares into it.
 - Pendant firmware. The pendant is a later client of the same backend.
 
 ## 2. Components
@@ -60,11 +60,11 @@ flowchart LR
 
 | Component | Job | Tech |
 |---|---|---|
-| **Gateway** | The only thing exposed to the internet. Checks Twilio signatures, authenticates callers and serves the TwiML, the WebSocket and the dashboard. | FastAPI, uvicorn |
+| **Gateway** | Checks Twilio signatures, authenticates callers and serves the TwiML, the WebSocket and the dashboard. Only `/twiml` and `/relay` are public; the dashboard is reachable only over the owner's private network. | FastAPI, uvicorn |
 | **Front desk** | Talks with the caller. Keeps replies short and quick. Can start, check and cancel tasks, but never touches the computer. | OpenAI-compatible streaming client (DeepSeek by default) |
 | **Task store** | Durable queue and history of tasks, so a restart doesn't lose work. | SQLite |
-| **Worker** | Runs one task at a time in the sandbox: look, decide, act, repeat. Asks for approval before risky actions. | Playwright (page text) first, screenshots plus a vision model as fallback |
-| **Sandbox** | A separate Linux user with its own virtual X display. It holds none of your files, logins or keys. | Xvfb, a light window manager, Chromium |
+| **Worker** | Runs one task at a time in the sandbox: look, decide, act, repeat. Uses only the tools of the apps a task is allowed, and asks for approval before risky actions (section 7). | Playwright (page text) first, screenshots plus a vision model as fallback; tmux for the terminal |
+| **Sandbox** | A separate Linux user with its own virtual X display. It holds none of your logins or keys, and sees only the folders you share with it. | Xvfb, a light window manager, Chromium |
 | **Lessons** | After each task, writes down what went wrong and what worked. Relevant lessons are loaded into the next task's prompt. | SQLite (later: embeddings) |
 | **Notifier** | SMS now. Outbound callback calls once approvals exist. | Twilio REST |
 
@@ -110,14 +110,17 @@ This program can operate a computer and runs on a public phone number. Treat it 
 | A stranger calls the number | Caller-ID allowlist; unknown numbers get `<Reject/>` before the call is answered, which also costs nothing | Built |
 | Caller-ID spoofing | A PIN on top of the allowlist, compared in constant time, with the call ended after 3 wrong tries | Built |
 | Letting other people try it | Demo mode: unknown callers get a restricted session that can only run harmless, prewritten demo tasks | Built (task tools turned off for demo callers) |
-| **Prompt injection** from web pages | Page text is marked untrusted. The worker is told never to pay, send, delete or log in, and it refuses to fill password or card fields. Approval by phone comes in milestone 4. The sandbox holds nothing worth stealing. | Partly built |
+| **Prompt injection** from web pages or files | Page and file text is marked untrusted. The worker refuses to fill password or card fields. Every tool has a risk level, and changes and anything that sends data out need the owner's approval (section 7). Once a task has read private data, every outbound action needs approval. | Partly built (approvals in milestone 4) |
 | API key leaks | Keys live in `.env` with permissions `600`, are never committed, and are never placed in a prompt | Built (`.env` is gitignored) |
 | Agent damages the host | It runs as a separate user with no sudo, its own home and its own virtual screen, under systemd sandboxing. It can't open local files or reach localhost or the home network. | Built (`deploy/`, not yet run on CachyOS) |
 | Runaway costs | A step and time limit per task (built), a daily task cap and Twilio usage triggers (planned) | Partly built |
 | Malicious dependencies | Few dependencies, a locked `uv.lock` with hashes, `pip-audit` in CI | Partly built (minimal dependency list) |
 | Losing track of what happened | An append-only action log per task, shown live on the dashboard | Built |
-| Someone else opens the dashboard | Off unless a 12+ character password is set. Signed, expiring HttpOnly SameSite=Strict cookies; a global lockout after 10 failures in 15 minutes; requests from other origins refused | Built |
+| Someone else opens the dashboard | Not on the internet at all: the public tunnel only forwards `/twiml` and `/relay`, and the dashboard is served on the owner's tailnet (Tailscale Serve, no Funnel). Off unless a 12+ character password is set. Signed, expiring HttpOnly SameSite=Strict cookies; a global lockout after 10 failures in 15 minutes; requests from other origins refused | Built |
 | A web page attacks the dashboard (stored XSS through task results or step notes) | All server text is inserted as plain text, never HTML. A strict Content-Security-Policy allows only the dashboard's own scripts (the Twilio SDK is served locally) and connections to Twilio's voice hosts; framing is denied | Built |
+| Leaking shared files | Only folders the owner lists are visible to the sandbox user; the rest of the home folder is unreadable by OS permissions. Reading is free, moving and renaming need approval, deleting goes to a trash folder. After reading private data, outbound actions need approval | Planned (milestone 5) |
+| Abuse of the terminal | Runs as the sandbox user (no sudo, shared folders only). Read-only commands on an allowlist run freely; every other command is shown word for word for approval | Planned (milestone 6) |
+| Someone takes over the agent's apps | Take-over is only in the tailnet-only dashboard and asks for the dashboard password again; only one controller at a time; owner actions go in the step log | Planned (milestones 6–7) |
 | Someone else calls in as the dashboard | Voice access tokens are signed with the API key secret, issued only to a signed-in dashboard, last an hour and can only call out through the TwiML App. The webhook still checks Twilio's signature, and the `client:` identity is honoured only while browser calling is configured | Built |
 
 ## 5. Model strategy
@@ -154,13 +157,53 @@ Conversation Relay becomes the first adapter. This is added when a second voice 
 ### Running voice ourselves
 Most providers, and every channel we would build ourselves, deliver raw audio rather than text. A self-hosted voice adapter then has to do what Conversation Relay does today: speech-to-text (for example Whisper), detecting when the speaker has finished, noticing interruptions, and text-to-speech (for example Piper or Kokoro), all fast enough that a reply starts in about a second. Open-source voice pipeline frameworks such as Pipecat and LiveKit Agents handle this part. The phone network itself still needs a carrier for the number (a SIP trunk, or a voice-capable LTE modem with a local SIM), but a pendant or a browser microphone needs no carrier at all.
 
-## 7. Build order
+## 7. Apps, permissions and take-over
+
+### Registered apps
+The owner registers the apps Deskline may use; nothing else is available to it. An app is a named set of tools, and every tool declares a risk level:
+
+| Risk | Meaning | Default |
+|---|---|---|
+| **read** | Looks at something: read a page, list a folder, run `git status` | Runs on its own |
+| **change** | Changes something that can be undone: move or rename a file, fill a form field | Needs approval |
+| **send** | Sends data out or can't be undone: submit a form, pay, send a message, run an arbitrary command | Needs approval |
+
+| App | Read tools | Change and send tools |
+|---|---|---|
+| Browser | open a page, click links, scroll, screenshot | type, choose, submit; login, payment and sending pages stop for the owner |
+| Files (shared folders) | list, read, search | move, rename, create folders; delete moves to a trash folder |
+| Terminal | allowlisted read-only commands in shared folders | any other command, shown word for word |
+
+A task names the apps it may use: picked on the dashboard or by phone ("Terminal: why did the backup fail?"), or agreed by the front desk. The worker only receives those apps' tools. Least privilege is the default, so a terminal task can't browse the web.
+
+**Taint rule.** Private data, untrusted content and a way to send data out are the combination that makes prompt injection dangerous. Once a task has read from shared files or the terminal, every *send* action needs approval for the rest of the task, even in apps where it would otherwise be allowed.
+
+### Approvals
+1. The worker asks for a tool that needs approval. The policy layer records a pending approval: the task, the tool, its exact arguments (the command, the URL, the file paths) and the risk.
+2. The task moves to **waiting for you**. The notifier sends a short message, and the dashboard shows Approve and Deny with the arguments as plain text.
+3. The worker waits on the task store, the same way it waits for new tasks. Approve runs the tool. Deny, or no answer within 30 minutes, returns "the owner declined" to the model, so it can try another way or give up.
+4. Every decision goes in the step log. Later (milestone 8) the front desk can read out and take approvals on a call.
+
+### Take-over
+The owner can take control of the app a task is using, and give it back.
+- **Take over** asks for the dashboard password again and moves control from the agent to the owner. The worker pauses. Only one controller at a time, and the owner's actions are logged too.
+- **Hand back** resumes the worker, which looks at the screen again before acting.
+- **Terminal:** the agent and the owner share one tmux session. The agent sends keys and reads the screen as text. The owner gets a terminal in the dashboard attached to the same session.
+- **Browser and other apps:** the live screen in the dashboard becomes clickable and accepts typing, forwarded to the sandbox's virtual screen.
+- **Login handoff:** the worker never types passwords. At a login page it asks the owner to take over. The owner logs in, hands back, and the task carries on, so the credentials never reach the model.
+
+All of this lives only in the tailnet-only dashboard, never on the public address.
+
+## 8. Build order
 
 | # | Milestone | Proves |
 |---|---|---|
 | 1 | **Call works**: TwiML, WebSocket, PIN gate, streamed LLM replies, interruptions, task tools, SMS when a task finishes (the worker is a stand-in) | The voice experience and the security gate |
 | 2 | **Real worker** (built): sandbox user, Xvfb, Playwright browser tasks, action log | It actually does computer work |
 | 3 | **Dashboard** (built; calling awaits a real-account test): live screenshots, task log, stop button and new tasks behind a login; a Call button using the Voice JS SDK | Anyone can try it without a phone; the "watch it work" moment |
-| 4 | **Approvals and callbacks**: the worker pauses and Twilio calls you to approve; lessons memory; persona polish | Spoken progress updates; learning from mistakes |
-| 5 | **Hardening**: systemd service, usage limits, demo mode tasks, a short demo video | Runs unattended for weeks |
-| 6 | *Stretch:* the voice transport interface (section 6), then the pendant as a second voice channel with self-hosted speech-to-text and voices | No lock-in to one voice provider; custom hardware |
+| 4 | **Permissions and approvals**: app registry, a risk level for every tool, the taint rule, approvals on the dashboard with a text notice | Nothing risky happens without the owner |
+| 5 | **Shared folders**: file tools limited to folders the owner lists; trash instead of delete | Useful work on real files, safely |
+| 6 | **Terminal**: the agent works through a tmux session; the owner can take over in a dashboard terminal | The agent can run commands, and the owner can always step in |
+| 7 | **Take-over for the browser and other apps**: a clickable live screen; the login handoff | Logins without the model ever seeing a password |
+| 8 | **Phone and hardening**: approvals and progress on calls and callbacks, MCP tools under the same permissions, systemd services for Deskline and the tunnel, usage limits, the demo video | Runs unattended; complete for the hackathon (Jan 25) |
+| 9 | *Later:* lessons memory, persona polish, the voice transport interface (section 6), then the pendant as a second voice channel | Learning from mistakes; no lock-in to one voice provider; custom hardware |
