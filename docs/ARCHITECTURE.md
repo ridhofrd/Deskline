@@ -213,10 +213,10 @@ For development and tests, the hands run inside the brain's process behind the s
 In code (built): `hands.py` holds the `Hands` interface and `BrowserHands`, the only code that touches Playwright, where the private-address guard and the refusal to fill password and card fields live. `hands_rpc.py` is the socket: one JSON object per line with request ids, so a dashboard frame never waits behind a page load. The `deskline-hands` server reads its settings from environment variables only, never `.env`, creates the socket mode 660, and also checks the caller's user id (`SO_PEERCRED`). The brain parses every answer strictly, with size limits, as untrusted data. If the hands are down, the task fails with "the agent's hands aren't running".
 
 ### Shared folders
-- The owner lists folders in `/etc/deskline/shares` with a name and `ro` or `rw`.
-- Each is bind-mounted to `/srv/deskline/shared/<name>`. The hands never get access to the owner's home folder, which stays `700`.
+- The owner lists folders in `SHARES` in `.env`, each with a name and `ro` or `rw`: `SHARES=Work=/home/me/Work:rw;Photos=/home/me/Pictures:ro`.
+- The installer bind-mounts each one to `/srv/deskline/shared/<name>`, only inside the hands service (a systemd drop-in with `ProtectHome=tmpfs` and `BindPaths`). The hands never get access to the owner's home folder, which stays `700`.
 - Access is granted with ACLs: `rwX` (or `rX` for read-only) for `deskline-agent`, plus default ACLs so files the agent creates stay fully usable by the owner.
-- Delete moves files to `/var/lib/deskline-agent/trash/<name>/`, restorable from the dashboard.
+- Delete, and overwriting a file, move the old copy to the hands' trash folder (`/var/lib/deskline-agent/trash/`), so nothing the agent does on a share is lost.
 - The first shared folder is `SandboxTest` (read-write, every change with approval). It's in `.gitignore`.
 
 ### File transfer between the computer and the phone
@@ -252,7 +252,7 @@ Task descriptions, step logs, results and approvals are kept for `KEEP_HISTORY_D
 - Neither is ever reachable from the network: both are relayed by the brain to the tailnet-only dashboard, behind the session and a fresh password check.
 
 ### Choosing apps for a task
-- The built-in apps are Browser, Files and Terminal. `DESKLINE_APPS` in `.env` lists the ones that are enabled, and shared folders come from `/etc/deskline/shares`.
+- The built-in apps are Browser, Files and Terminal. `DESKLINE_APPS` in `.env` lists the ones that are enabled, and shared folders come from `SHARES`.
 - The dashboard's new-task box has an app picker with Browser preselected.
 - The front desk's `start_task` takes an `apps` list. Browser is the default; it adds Files or Terminal only when the owner names them ("in SandboxTest", "in the terminal"), and says which apps it chose when it confirms the task.
 - The worker gives the model only the tools of the chosen apps.
@@ -272,8 +272,8 @@ Task descriptions, step logs, results and approvals are kept for `KEEP_HISTORY_D
 | 2 | **Real worker** (built): sandbox user, Xvfb, Playwright browser tasks, action log | It actually does computer work |
 | 3 | **Dashboard** (built; calling awaits a real-account test): live screenshots, task log, stop button and new tasks behind a login; a Call button using the Voice JS SDK | Anyone can try it without a phone; the "watch it work" moment |
 | 4 | **Permissions and approvals** (built: risk levels, the taint rule, approvals on the dashboard and in `deskline-task`, a text notice; choosing apps per task arrives with the second app in milestone 5) | Nothing risky happens without the owner |
-| 4b | **Isolation and notifications** (built: ntfy notices, `KEEP_HISTORY_DAYS` and task deletion, the brain/hands split, `deploy/install.sh` with the two users, the firewall rule and the services; waiting for its first run on the laptop): the brain/hands split (section 8), two users, the reviewed install script, systemd services for Deskline, Xvfb and the tunnel, ntfy push notices, the history setting (`KEEP_HISTORY_DAYS`) and task deletion | The agent's tools can't reach any secret; approvals reach the phone; it survives reboots |
-| 5 | **Shared folders and file transfer**: file tools limited to folders the owner lists; trash instead of delete; choosing apps per task; `To phone` / `From phone` with the dashboard's Files tab (download and upload) and a "send to phone" action; a Syncthing setup note | Useful work on real files, safely, and files to and from the phone |
+| 4b | **Isolation and notifications** (built and installed on the laptop): the brain/hands split (section 8), two users, the reviewed install script, systemd services for Deskline, Xvfb and the tunnel, ntfy push notices, the history setting (`KEEP_HISTORY_DAYS`) and task deletion | The agent's tools can't reach any secret; approvals reach the phone; it survives reboots |
+| 5 | **Shared folders and file transfer** (built: the Files app with list, read including PDFs, search, make folder, move, copy, write and delete to the trash; the app picker on the dashboard and in `start_task`; `To phone` / `From phone` with the dashboard's Files card and `send_to_phone`; bind mounts and ACLs in the installer): file tools limited to folders the owner lists; trash instead of delete; choosing apps per task; `To phone` / `From phone` with the dashboard's Files tab (download and upload) and a "send to phone" action; a Syncthing setup note | Useful work on real files, safely, and files to and from the phone |
 | 6 | **Terminal**: the agent works through a tmux session; the owner can take over in a dashboard terminal | The agent can run commands, and the owner can always step in |
 | 7 | **Take-over for the browser and other apps**: a clickable live screen; the login handoff | Logins without the model ever seeing a password |
 | 8 | **Phone and hardening**: approvals and progress on calls and callbacks, MCP tools under the same permissions, usage limits, the demo video | Complete for the hackathon (Jan 25) |

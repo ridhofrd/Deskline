@@ -12,9 +12,10 @@ from typing import Any
 
 import pytest
 
-from deskline.browser import BrowserExecutor, Observation, browser_options
+from deskline.agent import AgentExecutor, browser_options
+from deskline.browser import Observation, parse_act
 from deskline.config import Settings
-from deskline.hands import BrowserHands, Hands
+from deskline.hands import BrowserHands, Hands, LocalHands
 from deskline.hands_rpc import HandsError, HandsServer, HandsSettings, RemoteHands, serve
 from deskline.notify import LogNotifier
 from deskline.tasks import Status, TaskStore
@@ -72,6 +73,10 @@ class StubHands:
     async def frame(self) -> bytes | None:
         return b"\xff\xd8jpeg"
 
+    async def call(self, tool: str, args: dict[str, Any]) -> object:
+        self.calls.append(("call", (tool, args)))
+        return {}
+
     async def aclose(self) -> None:
         return None
 
@@ -82,7 +87,7 @@ class StubHands:
 async def test_a_task_runs_through_hands_in_another_process(settings: Settings, sock: Path) -> None:
     store = TaskStore(settings.db_path)
     task = await store.create("Find the cheapest kettle on shop.test", caller="test")
-    hands = BrowserHands(browser_options(settings), on_context=serve_shop)
+    hands = LocalHands(BrowserHands(browser_options(settings), on_context=serve_shop))
     llm = FakeLLM(
         tool_turn("goto", {"url": "shop.test/"}),
         tool_turn("type", {"id": 4, "text": "hunter2"}),  # the password field
@@ -96,7 +101,7 @@ async def test_a_task_runs_through_hands_in_another_process(settings: Settings, 
 
     async with hands_server(sock, hands):
         remote = RemoteHands(sock)
-        executor = BrowserExecutor(settings, llm.as_client(), hands=remote)
+        executor = AgentExecutor(settings, llm.as_client(), hands=remote)
         try:
             assert await executor.run(task, report) == "Glass kettle, $9."
             frame = await remote.frame()
@@ -149,7 +154,7 @@ async def test_missing_hands_fail_the_task_with_a_clear_message(
     settings: Settings, tmp_path: Path
 ) -> None:
     store = TaskStore(settings.db_path)
-    executor = BrowserExecutor(
+    executor = AgentExecutor(
         settings, FakeLLM().as_client(), hands=RemoteHands(tmp_path / "nobody-home.sock")
     )
     worker = Worker(store, executor, LogNotifier())
@@ -194,7 +199,7 @@ def test_malformed_observations_are_cleaned() -> None:
 
 
 def test_bad_screenshots_are_dropped() -> None:
-    parse = BrowserExecutor._parse_act  # pyright: ignore[reportPrivateUsage]
+    parse = parse_act
     assert parse({"outcome": "ok", "note": "n", "screenshot": "aGk="}, "x") == ("ok", "n", "aGk=")
     assert parse({"screenshot": "<script>"}, "act")[2] is None
     assert parse({"screenshot": "A" * (5 * 1024 * 1024)}, "act")[2] is None
@@ -210,7 +215,7 @@ async def test_lying_hands_cant_make_the_brain_skip_its_own_checks(
     task = await store.create("Anything", caller="test")
     llm = FakeLLM(tool_turn("scroll", {"direction": "down"}), tool_turn("finish", {"result": "ok"}))
     async with hands_server(sock, stub):
-        executor = BrowserExecutor(settings, llm.as_client(), hands=RemoteHands(sock))
+        executor = AgentExecutor(settings, llm.as_client(), hands=RemoteHands(sock))
 
         async def report(note: str) -> None:
             return None

@@ -14,8 +14,8 @@ from starlette.datastructures import MutableHeaders
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from deskline import dashboard
+from deskline.agent import make_executor, make_hands
 from deskline.auth import DashboardAuth
-from deskline.browser import make_executor
 from deskline.call import CallSession
 from deskline.config import Settings, get_settings
 from deskline.frontdesk import FrontDesk, make_llm
@@ -63,7 +63,8 @@ class SecurityHeaders:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 for name, value in SECURITY_HEADERS.items():
-                    headers[name] = value
+                    # A route may set a stricter one (downloads use a sandbox policy).
+                    headers.setdefault(name, value)
             await send(message)
 
         await self.app(scope, receive, send_with_headers)
@@ -113,14 +114,15 @@ def create_app(
         store = TaskStore(cfg.db_path)
         store.add_listener(feed.on_store)
         client = llm or make_llm(cfg)
-        runner = executor or make_executor(cfg, client, frames=feed)
+        hands = make_hands(cfg)
+        runner = executor or make_executor(cfg, client, hands, frames=feed)
         reports = notifier or make_notifier(cfg)
         worker = Worker(store, runner, reports, approval_timeout=cfg.approval_timeout_seconds)
         background = [asyncio.create_task(worker.run_forever(), name="worker")]
         if cfg.keep_history_days:
             history = keep_history(store, cfg.keep_history_days)
             background.append(asyncio.create_task(history, name="keep-history"))
-        app.state.services = Services(cfg, store, client, worker)
+        app.state.services = Services(cfg, store, client, worker, hands)
         log.info("Deskline ready; Twilio webhook: %s/twiml", cfg.public_base_url)
         if app.state.auth.enabled:
             log.info("dashboard: %s/", cfg.public_base_url)
@@ -130,6 +132,7 @@ def create_app(
             for job in background:
                 await stop(job)
             await runner.aclose()
+            await hands.aclose()  # usually already closed by the runner; closing twice is fine
             await reports.aclose()
             await store.aclose()
 

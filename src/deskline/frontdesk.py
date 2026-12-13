@@ -46,6 +46,8 @@ How to work:
 - Real work (browsing, looking things up, filling forms, using apps) is done by a background
   worker, through the start_task tool. Write the task description so the worker can do it
   without the conversation: include every detail the caller gave.
+- Give each task only the apps it needs: {_apps_help(settings)}
+  When you confirm the task, mention any app other than the browser it will use.
 - If something important is missing, ask one short question before starting the task.
 - After starting a task, tell the caller you're on it and that you'll text them when done.
 - Use task_status to answer questions about progress. Never invent progress.
@@ -55,24 +57,47 @@ How to work:
 The local time is {time.strftime("%A %d %B %Y, %H:%M")}."""
 
 
-TOOLS: list[ChatCompletionToolParam] = [
-    {
-        "type": "function",
-        "function": {
-            "name": "start_task",
-            "description": "Queue a task for the background worker that operates the computer.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "description": {
-                        "type": "string",
-                        "description": "Complete, self-contained instructions for the worker.",
-                    }
+APP_HELP = {
+    "browser": "browser for the web (the default)",
+    "files": "files for the owner's shared folders and for sending files to their phone",
+}
+
+
+def _apps_help(settings: Settings) -> str:
+    enabled = [a for a in APP_HELP if a in settings.deskline_apps]
+    return "; ".join(APP_HELP[a] for a in enabled) + "."
+
+
+def tools(settings: Settings) -> list[ChatCompletionToolParam]:
+    enabled = [a for a in APP_HELP if a in settings.deskline_apps]
+    return [
+        {
+            "type": "function",
+            "function": {
+                "name": "start_task",
+                "description": "Queue a task for the background worker that operates the computer.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "description": {
+                            "type": "string",
+                            "description": "Complete, self-contained instructions for the worker.",
+                        },
+                        "apps": {
+                            "type": "array",
+                            "items": {"type": "string", "enum": enabled},
+                            "description": "The apps the worker may use. Default: browser.",
+                        },
+                    },
+                    "required": ["description"],
                 },
-                "required": ["description"],
             },
         },
-    },
+        *TOOLS,
+    ]
+
+
+TOOLS: list[ChatCompletionToolParam] = [
     {
         "type": "function",
         "function": {
@@ -139,7 +164,7 @@ class FrontDesk:
             stream = await self.llm.chat.completions.create(
                 model=self.settings.llm_model,
                 messages=self.messages,
-                tools=TOOLS if self.owner else omit,
+                tools=tools(self.settings) if self.owner else omit,
                 max_tokens=self.settings.llm_max_tokens,
                 stream=True,
                 extra_body=self.settings.llm_extra_body or None,
@@ -222,8 +247,14 @@ class FrontDesk:
             description = str(args.get("description", "")).strip()
             if not description:
                 return "error: description is empty"
-            task = await self.store.create(description, caller=self.caller)
-            return f"queued as task {task.id}"
+            raw_apps = args.get("apps")
+            wanted = [str(a).lower() for a in raw_apps] if isinstance(raw_apps, list) else []  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
+            unknown = [a for a in wanted if a not in self.settings.deskline_apps]
+            if unknown:
+                return f"error: these apps aren't available: {', '.join(unknown)}"
+            apps = tuple(wanted) or ("browser",)
+            task = await self.store.create(description, caller=self.caller, apps=apps)
+            return f"queued as task {task.id} (apps: {', '.join(task.apps)})"
 
         if name == "task_status":
             tasks = await self.store.recent()

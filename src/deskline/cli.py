@@ -17,12 +17,12 @@ import threading
 from collections.abc import AsyncIterator, Coroutine
 from typing import Any, TextIO
 
-from deskline.browser import make_executor
+from deskline.agent import make_executor, make_hands
 from deskline.config import get_settings
 from deskline.frontdesk import FrontDesk, make_llm
 from deskline.permissions import ApprovalRequest, Decision
 from deskline.tasks import Status, TaskStore
-from deskline.worker import TaskFailed, Worker, stop
+from deskline.worker import TaskFailed, TaskOutcome, Worker, stop
 
 
 class _EchoStore(TaskStore):
@@ -141,7 +141,7 @@ async def _chat() -> None:
     settings = get_settings()
     store = _EchoStore(settings.db_path)
     llm = make_llm(settings)
-    executor = make_executor(settings, llm)
+    executor = make_executor(settings, llm, make_hands(settings))
     worker = Worker(store, executor, _PrintNotifier())
     worker_task = asyncio.create_task(worker.run_forever())
     desk = FrontDesk(
@@ -172,12 +172,12 @@ async def _chat() -> None:
         store.close()
 
 
-async def _task(description: str) -> int:
+async def _task(description: str, apps: tuple[str, ...]) -> int:
     settings = get_settings()
     store = TaskStore(settings.db_path)
-    executor = make_executor(settings, make_llm(settings))
-    task = await store.create(description, caller="cli")
-    print(f"Task {task.id}: {description}")
+    executor = make_executor(settings, make_llm(settings), make_hands(settings))
+    task = await store.create(description, caller="cli", apps=apps)
+    print(f"Task {task.id} ({', '.join(task.apps)}): {description}")
     print(f"Model {settings.llm_model}, up to {settings.worker_max_steps} steps.\n")
 
     async def report(note: str) -> None:
@@ -206,8 +206,9 @@ async def _task(description: str) -> int:
         print("\nCancelled.")
         return 130
     else:
-        await store.update(task.id, status=Status.DONE, result=result)
-        print(f"\nDone: {result}")
+        text = result.result if isinstance(result, TaskOutcome) else result
+        await store.update(task.id, status=Status.DONE, result=text)
+        print(f"\nDone: {text}")
         return 0
     finally:
         await executor.aclose()
@@ -249,14 +250,18 @@ def main() -> None:
 
 
 def main_task() -> None:
-    parser = argparse.ArgumentParser(
-        prog="deskline-task", description="Run one task in the browser."
-    )
+    parser = argparse.ArgumentParser(prog="deskline-task", description="Run one task.")
     parser.add_argument("description", nargs="+", help="what to do, in plain words")
+    parser.add_argument(
+        "--apps",
+        default="browser",
+        help="comma-separated apps the agent may use (default: browser), e.g. files,browser",
+    )
     args = parser.parse_args()
     _safe_console()
     logging.basicConfig(level=logging.WARNING)
-    sys.exit(_run(_task(" ".join(args.description))))
+    apps = tuple(a.strip().lower() for a in str(args.apps).split(",") if a.strip())
+    sys.exit(_run(_task(" ".join(args.description), apps)))
 
 
 if __name__ == "__main__":

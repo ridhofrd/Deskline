@@ -147,6 +147,9 @@ We started with Twilio because Conversation Relay hands Deskline text rather tha
 - **Your history, your call**: tasks, their logs and approvals are deleted after `KEEP_HISTORY_DAYS` (30 by default, 0 keeps them), and any task can be deleted from the dashboard. Screenshots are never stored.
 - **A live dashboard for your phone**: the agent's screen as it works, every step, the result, a stop button and a box to send new tasks. Behind a password, with screenshots taken only while someone is watching.
 - **Call from the dashboard**: a Call button talks to the agent through your browser's microphone, no phone needed (Twilio Voice JavaScript SDK).
+- **Shared folders**: the agent can list, read (PDFs too), search, sort, write and delete files, but only in folders you list in `SHARES`. Deleting and overwriting move the old copy to a trash folder, and every change asks first.
+- **Files to and from your phone**: the dashboard's Files card downloads anything in `To phone` and uploads into `From phone`. Say "send me the Kettle Shop invoice" and the agent copies it into `To phone`, then the done notice says how many files are waiting (never their names).
+- **Pick the apps for each task**: Browser, Files or both, from the dashboard or by saying it on the call ("in my Work folder"). The model only gets the tools of the apps you picked.
 - A text chat mode for working on the persona without paying for calls.
 
 ## Setup
@@ -174,6 +177,13 @@ uv run deskline-chat                                                            
 1. Install the ntfy app (Android or iOS).
 2. Make a random topic, `openssl rand -hex 16`, and put it in `NTFY_TOPIC` in `.env`. Anyone who knows the topic can read your notices, so treat it like a password.
 3. In the app, subscribe to that topic on `ntfy.sh`. Set `DASHBOARD_URL` to your dashboard's private address so tapping a notice opens it.
+
+### Share folders with the agent
+1. List them in `.env`: `SHARES=Work=/home/you/Work:rw;Photos=/home/you/Pictures:ro`. Names are letters, digits, `-` and `_`.
+2. Rerun `sudo bash deploy/install.sh`. It mounts each folder into the agent's sandbox and grants access with ACLs; your home folder itself stays closed to the agent.
+3. `To phone` and `From phone` live in `TRANSFER_DIR` (`~/Deskline` by default after install).
+
+Want the files on your phone without opening the dashboard? Point [Syncthing](https://syncthing.net) at `TRANSFER_DIR/to-phone` and `TRANSFER_DIR/from-phone` and pair it with the Syncthing app. Deskline doesn't need to know about it.
 
 ### Take real calls
 1. Upgrade your Twilio account. Conversation Relay isn't available on free trials.

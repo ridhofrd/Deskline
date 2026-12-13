@@ -20,7 +20,10 @@ const RISK_WORDS = {
   read: "Needs your OK",
 };
 
+const APP_NAMES = { browser: "Browser", files: "Files" };
+
 const state = {
+  apps: ["browser"], // apps the owner enabled
   selected: null, // task id shown in the main card
   follow: true, // jump to the running task automatically
   events: null,
@@ -168,8 +171,9 @@ async function refreshSelected() {
 
   const word = STATUS_WORDS[task.status] || task.status;
   const steps = task.steps.length;
+  const apps = (task.apps || []).map((a) => APP_NAMES[a] || a).join(", ");
   $("task-meta").textContent =
-    `Task ${task.id} · ${word} · ${steps} step${steps === 1 ? "" : "s"} · ${clock(task.created_at)}`;
+    `Task ${task.id} · ${word} · ${steps} step${steps === 1 ? "" : "s"} · ${apps} · ${clock(task.created_at)}`;
   $("task-title").textContent = task.description;
 
   const result = $("task-result");
@@ -276,7 +280,11 @@ $("new-task").addEventListener("submit", async (event) => {
   button.disabled = true;
   $("task-error").textContent = "";
   try {
-    const res = await api("/api/tasks", { method: "POST", body: { description } });
+    const apps = [...document.querySelectorAll("#app-options input:checked")].map((i) => i.value);
+    const res = await api("/api/tasks", {
+      method: "POST",
+      body: { description, apps: apps.length ? apps : ["browser"] },
+    });
     if (!res.ok) throw new Error(String(res.status));
     const task = await res.json();
     input.value = "";
@@ -502,6 +510,97 @@ setInterval(() => {
 
 // --- live events ---
 
+// --- apps and files ---
+
+function setUpApps(me) {
+  state.apps = me.apps || ["browser"];
+  const options = $("app-options");
+  options.replaceChildren();
+  for (const app of state.apps) {
+    const label = el("label");
+    const box = el("input");
+    box.type = "checkbox";
+    box.value = app;
+    box.checked = app === "browser";
+    label.append(box, document.createTextNode(APP_NAMES[app] || app));
+    options.append(label);
+  }
+  $("app-picker").hidden = state.apps.length < 2;
+  $("files").hidden = !state.apps.includes("files");
+}
+
+function size(bytes) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+}
+
+async function showFolder(folder) {
+  const list = $(folder);
+  const res = await api(`/api/files?path=${encodeURIComponent(folder)}`);
+  if (!res.ok) throw new Error(String(res.status));
+  const files = (await res.json()).entries.filter((e) => e.type === "file");
+  list.replaceChildren();
+  for (const file of files) {
+    const path = `${folder}/${file.name}`;
+    const link = el("a", "", file.name);
+    link.href = `/api/files/download?path=${encodeURIComponent(path)}`;
+    link.setAttribute("download", file.name);
+    const remove = el("button", "remove", "Remove");
+    remove.type = "button";
+    remove.title = `Move ${file.name} to the trash`;
+    remove.addEventListener("click", async () => {
+      remove.disabled = true;
+      await api(`/api/files?path=${encodeURIComponent(path)}`, { method: "DELETE" });
+      await refreshFiles();
+    });
+    const item = el("li");
+    item.append(link, el("span", "size", size(file.size)), remove);
+    list.append(item);
+  }
+  $(`${folder}-empty`).hidden = files.length > 0;
+}
+
+async function refreshFiles() {
+  if (!state.apps.includes("files")) return;
+  $("files-error").textContent = "";
+  try {
+    await Promise.all([showFolder("to-phone"), showFolder("from-phone")]);
+  } catch {
+    $("files-error").textContent = "Couldn't load the files.";
+  }
+}
+
+$("upload-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("upload-input");
+  const file = input.files[0];
+  if (!file) return;
+  const button = event.submitter;
+  const status = $("upload-status");
+  button.disabled = true;
+  status.textContent = `Uploading ${file.name}…`;
+  try {
+    const form = new FormData();
+    form.append("file", file);
+    const res = await fetch("/api/files/upload", {
+      method: "POST",
+      body: form,
+      credentials: "same-origin",
+    });
+    if (res.status === 413) throw new Error("That file is larger than the upload limit.");
+    if (!res.ok) throw new Error("The upload failed. Try again.");
+    status.textContent = `Uploaded ${file.name}.`;
+    input.value = "";
+    await refreshFiles();
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+const filesChanged = debounce(() => refreshFiles().catch(() => {}), 500);
 const tasksChanged = debounce(() => refreshTasks().catch(() => {}), 250);
 const stepAdded = debounce(() => refreshSelected().catch(() => {}), 150);
 
@@ -515,6 +614,7 @@ function connectEvents() {
       requestFrame(event.seq);
     } else if (event.type === "task" || event.type === "approval") {
       tasksChanged();
+      filesChanged();
     } else if (event.type === "step" && event.task_id === state.selected) {
       stepAdded();
     }
@@ -532,7 +632,9 @@ function connectEvents() {
 async function startDashboard(me) {
   show("view-dash");
   setUpCalling(me);
+  setUpApps(me);
   await refreshTasks();
+  refreshFiles();
   connectEvents();
   requestFrame(0); // the last screen, if there is one
 }

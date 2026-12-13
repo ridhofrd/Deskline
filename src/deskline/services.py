@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from openai import AsyncOpenAI
 
 from deskline.config import Settings
+from deskline.hands import Hands
 from deskline.tasks import TaskStore
 from deskline.worker import Worker
 
@@ -17,3 +18,4 @@ class Services:
     store: TaskStore
     llm: AsyncOpenAI
     worker: Worker
+    hands: Hands  # for the dashboard's file downloads and uploads

@@ -1,6 +1,6 @@
 """Runs queued tasks one at a time and reports the outcome.
 
-The executor does the actual work: BrowserExecutor (browser.py) operates a real browser;
+The executor does the actual work: AgentExecutor (agent.py) runs the agent with its apps;
 PlaceholderExecutor only pretends, for tests and for trying the call flow without a browser.
 """
 
@@ -11,6 +11,7 @@ import contextlib
 import logging
 import time
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from typing import Protocol
 
 from deskline.notify import Notifier
@@ -26,8 +27,18 @@ class TaskFailed(Exception):
     """The executor couldn't complete the task. The message is sent to the owner."""
 
 
+@dataclass(frozen=True, slots=True)
+class TaskOutcome:
+    """A finished task's result, when there's more to tell than the text."""
+
+    result: str
+    files_ready: int = 0  # files put in to-phone for the owner
+
+
 class Executor(Protocol):
-    async def run(self, task: Task, report: ReportProgress, ask: AskOwner | None = None) -> str:
+    async def run(
+        self, task: Task, report: ReportProgress, ask: AskOwner | None = None
+    ) -> str | TaskOutcome:
         """Do the task and return a short result for the owner. Raise to mark it failed.
 
         Before a risky action, call ask() and wait for the owner's decision. Without ask
@@ -77,7 +88,7 @@ class Worker:
         self._notifier = notifier
         self._timeout = task_timeout
         self._approval_timeout = approval_timeout
-        self._current: asyncio.Task[str] | None = None
+        self._current: asyncio.Task[str | TaskOutcome] | None = None
         self._current_id: int | None = None
         self._timed_out = False
         # Time accounting for the current task's limit.
@@ -125,7 +136,7 @@ class Worker:
             paused += now - self._paused_since
         return now - self._started - paused
 
-    async def _watchdog(self, job: asyncio.Task[str]) -> None:
+    async def _watchdog(self, job: asyncio.Task[str | TaskOutcome]) -> None:
         """Cancel the job once it has worked longer than the limit, not counting pauses."""
         while not job.done():
             remaining = self._timeout - self._active_seconds()
@@ -179,7 +190,8 @@ class Worker:
                 await watchdog
             self._current = None
             self._current_id = None
-        await self._finish(task, Status.DONE, result)
+        outcome = result if isinstance(result, TaskOutcome) else TaskOutcome(result)
+        await self._finish(task, Status.DONE, outcome.result, files_ready=outcome.files_ready)
 
     async def _ask_owner(self, task: Task, request: ApprovalRequest) -> Decision:
         approval = await self._store.request_approval(
@@ -226,16 +238,19 @@ class Worker:
             return Decision.EXPIRED
         return Decision(approval.status)
 
-    async def _finish(self, task: Task, status: Status, result: str) -> None:
+    async def _finish(
+        self, task: Task, status: Status, result: str, *, files_ready: int = 0
+    ) -> None:
         latest = await self._store.get(task.id)
         if latest is not None and latest.status == Status.CANCELLED:
             return
         await self._store.update(task.id, status=status, result=result, progress="")
         word = "Done" if status == Status.DONE else "Failed"
-        await self._notifier.send(
-            f"{word}, task {task.id} ({task.description}): {result}",
-            f"Task {task.id} is done." if status == Status.DONE else f"Task {task.id} failed.",
-        )
+        notice = f"Task {task.id} is done." if status == Status.DONE else f"Task {task.id} failed."
+        if files_ready:
+            files = f"{files_ready} files are" if files_ready > 1 else "1 file is"
+            notice += f" {files} ready to download."
+        await self._notifier.send(f"{word}, task {task.id} ({task.description}): {result}", notice)
 
 
 async def stop(task: asyncio.Task[None]) -> None:

@@ -12,11 +12,15 @@
 #      packages and Chromium there.
 #   4. Copies your .env to /etc/deskline/deskline.env, readable only by root and the brain.
 #      The hands get /etc/deskline-agent/hands.env with the browser settings only.
-#   5. Adds a firewall rule (nftables table "deskline_agent") that keeps the agent user off
+#   5. Shared folders: for each folder in SHARES (from .env) and for the phone transfer
+#      folders (TRANSFER_DIR, default ~/Deskline/to-phone and ~/Deskline/from-phone), gives
+#      deskline-agent access with ACLs and mounts it into the hands' private view of the
+#      file system under /srv/deskline. The agent never gets access to the rest of /home.
+#   6. Adds a firewall rule (nftables table "deskline_agent") that keeps the agent user off
 #      localhost, your home network and your tailnet. Other users are not affected.
-#   6. Installs and starts the services: deskline-firewall, deskline-xvfb, deskline-hands,
+#   7. Installs and starts the services: deskline-firewall, deskline-xvfb, deskline-hands,
 #      deskline, and deskline-tunnel if ~/.cloudflared/config.yml exists.
-#   7. Checks the result: health, the hands' socket, and that the agent user can't read your
+#   8. Checks the result: health, the hands' socket, and that the agent user can't read your
 #      keys or reach Deskline's own port.
 #
 # Running it again upgrades the app and restarts the services; your data is kept.
@@ -39,7 +43,7 @@ if ss -Hltn 'sport = :8000' | grep -q . && ! systemctl is-active --quiet desklin
 fi
 
 say "1. System packages"
-pacman -S --needed --noconfirm python uv nftables xorg-server-xvfb curl \
+pacman -S --needed --noconfirm python uv nftables xorg-server-xvfb curl acl \
   nss at-spi2-core libcups libxkbcommon libxcomposite libxdamage libxrandr mesa pango alsa-lib
 
 say "2. Users"
@@ -80,20 +84,71 @@ chmod 640 /etc/deskline/service.env
 chgrp deskline /etc/deskline/service.env
 install -d -m 755 -o root -g root /etc/deskline-agent
 # Only these browser settings, never anything else from .env.
-grep -E '^(WORKER_HEADLESS|WORKER_BROWSER_PATH|WORKER_ALLOW_PRIVATE_HOSTS)=' "$SRC_DIR/.env" \
-  > /etc/deskline-agent/hands.env || true
+grep -E '^(WORKER_HEADLESS|WORKER_BROWSER_PATH|WORKER_ALLOW_PRIVATE_HOSTS|UPLOAD_MAX_MB)=' \
+  "$SRC_DIR/.env" > /etc/deskline-agent/hands.env || true
 chmod 644 /etc/deskline-agent/hands.env
 install -m 644 "$SRC_DIR/deploy/firewall.nft" /etc/deskline-agent/firewall.nft
 install -m 644 "$SRC_DIR/deploy/tmpfiles.conf" /etc/tmpfiles.d/deskline.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/deskline.conf
 
-say "5. Services"
+say "5. Shared folders"
+user_name="${SUDO_USER:-root}"
+user_home="$(getent passwd "$user_name" | cut -d: -f6)"
+env_value() { # the last NAME=value in .env, without quotes
+  grep -E "^$1=" "$SRC_DIR/.env" | tail -n 1 | cut -d= -f2- | sed -e 's/^"//' -e 's/"$//' \
+    -e "s/^'//" -e "s/'$//"
+}
+grant() { # folder, rwX or rX: the agent gets access; new files stay yours too
+  setfacl -R -m "u:deskline-agent:$2" "$1"
+  if [[ $2 == rwX ]]; then
+    find "$1" -type d -exec setfacl -m "d:u:deskline-agent:rwX,d:u:$user_name:rwX" {} +
+  fi
+}
+dropin=/etc/systemd/system/deskline-hands.service.d
+install -d -m 755 "$dropin"
+{
+  echo "# Written by deploy/install.sh from SHARES and TRANSFER_DIR in .env."
+  echo "[Service]"
+  echo "ProtectHome=tmpfs"
+} > "$dropin/shares.conf"
+hands_shares=""
+IFS=';' read -ra share_list <<< "$(env_value SHARES)"
+for item in "${share_list[@]}"; do
+  item="$(echo "$item" | xargs)"
+  [[ -n "$item" ]] || continue
+  name="${item%%=*}"; rest="${item#*=}"; mode="${rest##*:}"; path="${rest%:*}"
+  [[ "$name" =~ ^[A-Za-z0-9_-]{1,40}$ ]] || fail "bad share name '$name' in SHARES."
+  [[ "$mode" == rw || "$mode" == ro ]] || fail "share $name: end it with :rw or :ro."
+  [[ "$path" == /* && "$path" != *[[:space:]]* ]] \
+    || fail "share $name: the path must be absolute, without spaces."
+  [[ -d "$path" ]] || fail "share $name: $path is not a folder."
+  if [[ $mode == rw ]]; then grant "$path" rwX; bind=BindPaths; else grant "$path" rX; bind=BindReadOnlyPaths; fi
+  install -d -m 755 "/srv/deskline/shared/$name"
+  echo "$bind=$path:/srv/deskline/shared/$name" >> "$dropin/shares.conf"
+  hands_shares+="$name=/srv/deskline/shared/$name:$mode;"
+  echo "  $name: $path ($mode)"
+done
+transfer="$(env_value TRANSFER_DIR)"
+transfer="${transfer:-$user_home/Deskline}"
+[[ "$transfer" == /* && "$transfer" != *[[:space:]]* ]] || fail "TRANSFER_DIR must be absolute, without spaces."
+for folder in to-phone from-phone; do
+  install -d -m 700 -o "$user_name" -g "$(id -gn "$user_name")" "$transfer/$folder"
+  grant "$transfer/$folder" rwX
+  install -d -m 755 "/srv/deskline/transfer/$folder"
+  echo "BindPaths=$transfer/$folder:/srv/deskline/transfer/$folder" >> "$dropin/shares.conf"
+done
+echo "  phone transfer: $transfer/to-phone and $transfer/from-phone"
+{
+  echo "Environment=\"SHARES=${hands_shares%;}\""
+  echo "Environment=TRANSFER_DIR=/srv/deskline/transfer"
+} >> "$dropin/shares.conf"
+
+say "6. Services"
 for unit in deskline-firewall deskline-xvfb deskline-hands deskline; do
   install -m 644 "$SRC_DIR/deploy/$unit.service" "$UNIT_DIR/"
 done
 units=(deskline-firewall deskline-xvfb deskline-hands deskline)
 
-user_home="$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)"
 tunnel_config="$user_home/.cloudflared/config.yml"
 if [[ -f "$tunnel_config" ]]; then
   tunnel_id="$(awk '/^tunnel:/ {print $2}' "$tunnel_config")"
@@ -114,7 +169,7 @@ systemctl daemon-reload
 systemctl enable "${units[@]}"
 systemctl restart "${units[@]}"
 
-say "6. Checks"
+say "7. Checks"
 ok=1
 for _ in $(seq 30); do
   curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1 && break
@@ -139,6 +194,9 @@ if sudo -u deskline-agent curl -fsS -m 3 http://127.0.0.1:8000/health >/dev/null
   echo "FAIL  the agent user can reach Deskline's port"; ok=0
 else
   echo "OK    the agent user can't reach localhost"
+fi
+if [[ -n "$hands_shares" ]] && sudo -u deskline-agent test -r "$user_home"; then
+  echo "FAIL  the agent user can read your home folder"; ok=0
 fi
 if sudo -u deskline-agent curl -fsS -m 5 -o /dev/null https://example.com; then
   echo "OK    the agent user can reach the web"

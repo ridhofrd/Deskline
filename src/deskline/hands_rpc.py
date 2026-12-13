@@ -30,13 +30,14 @@ from typing import Annotated, Any, cast
 from pydantic import field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
-from deskline.hands import BrowserHands, BrowserOptions, Hands, short_error
+from deskline.files_hands import FileHands, parse_shares
+from deskline.hands import BrowserHands, BrowserOptions, Hands, LocalHands, ToolError, short_error
 from deskline.worker import TaskFailed
 
 log = logging.getLogger(__name__)
 
 LINE_LIMIT = 8 * 1024 * 1024  # a screenshot is ~200 KB; anything near this is wrong
-OPS = frozenset({"observe", "describe", "act", "frame"})
+OPS = frozenset({"observe", "describe", "act", "frame", "call"})
 
 
 class HandsError(TaskFailed):
@@ -90,11 +91,13 @@ class RemoteHands:
                 )
                 if waiter is None or waiter.done():
                     continue
+                error = str(message.get("error") or "hands error")[:300]
                 if message.get("ok") is True:
                     waiter.set_result(message.get("result"))
+                elif message.get("kind") == "tool":
+                    waiter.set_exception(ToolError(error))  # for the model; the task goes on
                 else:
-                    error = message.get("error")
-                    waiter.set_exception(HandsError(str(error)[:200] if error else "hands error"))
+                    waiter.set_exception(HandsError(error))
         except (OSError, ValueError) as exc:  # ValueError: bad JSON or a line over the limit
             log.warning("connection to the hands dropped: %s", type(exc).__name__)
         finally:
@@ -133,6 +136,9 @@ class RemoteHands:
 
     async def act(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         return _dict(await self._call("act", {"name": name, "args": args}))
+
+    async def call(self, tool: str, args: dict[str, Any]) -> object:
+        return await self._call("call", {"tool": tool, "args": args})
 
     async def frame(self) -> bytes | None:
         result = await self._call("frame", {})
@@ -206,6 +212,8 @@ class HandsServer:
             response: dict[str, Any] = {"id": request_id, "ok": True, "result": result}
         except asyncio.CancelledError:
             raise
+        except ToolError as exc:
+            response = {"id": request_id, "ok": False, "kind": "tool", "error": str(exc)}
         except Exception as exc:
             log.warning("request failed: %s", short_error(exc))
             response = {"id": request_id, "ok": False, "error": short_error(exc)}
@@ -222,6 +230,8 @@ class HandsServer:
                 return await self._hands.describe(int(args["id"]))
             case "act":
                 return await self._hands.act(str(args["name"]), _dict(args.get("args")))
+            case "call":
+                return await self._hands.call(str(args["tool"]), _dict(args.get("args")))
             case _:  # "frame"
                 jpeg = await self._hands.frame()
                 return None if jpeg is None else base64.b64encode(jpeg).decode()
@@ -253,8 +263,14 @@ class HandsSettings(BaseSettings):
     hands_socket: Path = Path("/run/deskline/hands.sock")
     # Users allowed to connect besides the hands' own user: the brain.
     hands_allowed_users: Annotated[frozenset[str], NoDecode] = frozenset({"deskline"})
-    # The browser profile and, later, the trash folder live here.
+    # The browser profile and the trash folder live here.
     hands_data_dir: Path = Path("data/hands")
+    # Shared folders, as in .env: "Name=/path:rw;Other=/path:ro". The installer points
+    # these at the folders it mounts for the hands.
+    shares: str = ""
+    # Holds to-phone and from-phone.
+    transfer_dir: Path = Path("data/transfer")
+    upload_max_mb: int = 100
     worker_headless: bool = False
     worker_browser_path: str = ""
     worker_allow_private_hosts: bool = False
@@ -278,7 +294,7 @@ def allowed_uids(users: frozenset[str]) -> set[int]:
 
 
 async def _run(settings: HandsSettings) -> None:
-    hands = BrowserHands(
+    browser = BrowserHands(
         BrowserOptions(
             profile_dir=settings.hands_data_dir / "browser-profile",
             headless=settings.worker_headless,
@@ -286,6 +302,13 @@ async def _run(settings: HandsSettings) -> None:
             allow_private_hosts=settings.worker_allow_private_hosts,
         )
     )
+    files = FileHands(
+        parse_shares(settings.shares),
+        settings.transfer_dir,
+        settings.hands_data_dir / "trash",
+        upload_max_bytes=settings.upload_max_mb * 1024 * 1024,
+    )
+    hands = LocalHands(browser, files)
     main = asyncio.current_task()
     loop = asyncio.get_running_loop()
     if main is not None:

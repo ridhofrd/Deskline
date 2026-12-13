@@ -44,6 +44,7 @@ class Task:
     caller: str
     created_at: float
     updated_at: float
+    apps: tuple[str, ...] = ("browser",)  # the apps the agent may use for this task
 
 
 _SCHEMA = """
@@ -86,15 +87,15 @@ _DECIDE_APPROVAL = (
     "UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = ?"  # noqa: S608
     f" RETURNING {_APPROVAL_COLUMNS}"
 )
-_COLUMNS = "id, description, status, progress, result, caller, created_at, updated_at"
+_COLUMNS = "id, description, status, progress, result, caller, created_at, updated_at, apps"
 # Built from constants only; every value is passed as a ? parameter.
 _SELECT = f"SELECT {_COLUMNS} FROM tasks"  # noqa: S608
-_INSERT_COLUMNS = "description, status, caller, created_at, updated_at"
-_INSERT = f"INSERT INTO tasks ({_INSERT_COLUMNS}) VALUES (?, ?, ?, ?, ?) RETURNING {_COLUMNS}"  # noqa: S608
+_INSERT_COLUMNS = "description, status, caller, created_at, updated_at, apps"
+_INSERT = f"INSERT INTO tasks ({_INSERT_COLUMNS}) VALUES (?, ?, ?, ?, ?, ?) RETURNING {_COLUMNS}"  # noqa: S608
 
 
 def _row(row: tuple[object, ...]) -> Task:
-    id_, desc, status, progress, result, caller, created, updated = row
+    id_, desc, status, progress, result, caller, created, updated, apps = row
     return Task(
         id=int(str(id_)),
         description=str(desc),
@@ -104,6 +105,7 @@ def _row(row: tuple[object, ...]) -> Task:
         caller=str(caller),
         created_at=float(str(created)),
         updated_at=float(str(updated)),
+        apps=tuple(a for a in str(apps).split(",") if a) or ("browser",),
     )
 
 
@@ -155,6 +157,10 @@ class TaskStore:
         # Deleted history is overwritten on disk, not just marked free.
         self._conn.execute("PRAGMA secure_delete=ON")
         self._conn.executescript(_SCHEMA)
+        columns = {row[1] for row in self._conn.execute("PRAGMA table_info(tasks)")}
+        if "apps" not in columns:  # databases from before apps existed
+            self._conn.execute("ALTER TABLE tasks ADD COLUMN apps TEXT NOT NULL DEFAULT 'browser'")
+            self._conn.commit()
         self._lock = asyncio.Lock()
         self.changed = asyncio.Event()
         self._listeners: list[StoreListener] = []
@@ -188,11 +194,14 @@ class TaskStore:
                         await asyncio.wait({job})
                 raise
 
-    async def create(self, description: str, caller: str) -> Task:
+    async def create(
+        self, description: str, caller: str, apps: tuple[str, ...] = ("browser",)
+    ) -> Task:
         now = time.time()
+        app_list = ",".join(dict.fromkeys(apps)) or "browser"
 
         def op(c: sqlite3.Connection) -> Task:
-            cur = c.execute(_INSERT, (description, Status.QUEUED, caller, now, now))
+            cur = c.execute(_INSERT, (description, Status.QUEUED, caller, now, now, app_list))
             row = cur.fetchone()
             c.commit()
             return _row(row)

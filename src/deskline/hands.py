@@ -13,6 +13,7 @@ Safety enforced here, where the browser is:
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import contextlib
 import ipaddress
@@ -27,6 +28,8 @@ from urllib.parse import urlsplit
 
 from playwright.async_api import BrowserContext, Page, Playwright, Route, async_playwright
 from playwright.async_api import Error as PlaywrightError
+
+from deskline.files_hands import FileError, FileHands
 
 log = logging.getLogger(__name__)
 
@@ -54,7 +57,16 @@ class Hands(Protocol):
         """A JPEG of the screen for the dashboard, or None when there's nothing to show."""
         ...
 
+    async def call(self, tool: str, args: dict[str, Any]) -> object:
+        """Run a tool other than the browser, such as "files.list". Raises ToolError with a
+        message for the model when the tool refuses or fails."""
+        ...
+
     async def aclose(self) -> None: ...
+
+
+class ToolError(Exception):
+    """A tool refused or failed. The message goes back to the model; the task carries on."""
 
 
 # Numbers every visible interactive element (data-dl-id) and returns a text view of the page.
@@ -256,10 +268,13 @@ class BrowserHands:
     async def describe(self, element_id: int) -> dict[str, Any] | None:
         page = await self._get_page()
         loc = page.locator(f'[data-dl-id="{int(element_id)}"]').first
-        if await loc.count() == 0:
-            return None
-        info: dict[str, Any] = await loc.evaluate(DESCRIBE_JS)
-        info["sensitive"] = bool(await loc.evaluate(SENSITIVE_JS))
+        try:
+            if await loc.count() == 0:
+                return None
+            info: dict[str, Any] = await loc.evaluate(DESCRIBE_JS)
+            info["sensitive"] = bool(await loc.evaluate(SENSITIVE_JS))
+        except PlaywrightError:
+            return {}  # unknown element: the brain treats it as risky
         return info
 
     async def frame(self) -> bytes | None:
@@ -369,3 +384,38 @@ class BrowserHands:
 
             case _:
                 return f"error: unknown action {name}", f"Unknown action {name}", None
+
+
+class LocalHands:
+    """All the hands' tools in one object: the browser and, if configured, the files."""
+
+    def __init__(self, browser: BrowserHands, files: FileHands | None = None) -> None:
+        self.browser = browser
+        self.files = files
+
+    async def observe(self) -> dict[str, Any]:
+        return await self.browser.observe()
+
+    async def describe(self, element_id: int) -> dict[str, Any] | None:
+        return await self.browser.describe(element_id)
+
+    async def act(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        return await self.browser.act(name, args)
+
+    async def frame(self) -> bytes | None:
+        return await self.browser.frame()
+
+    async def call(self, tool: str, args: dict[str, Any]) -> object:
+        group, _, op = tool.partition(".")
+        if group == "files":
+            if self.files is None:
+                raise ToolError("no shared folders are set up")
+            files = self.files
+            try:
+                return await asyncio.to_thread(files.call, op, args)
+            except FileError as exc:
+                raise ToolError(str(exc)) from exc
+        raise ToolError(f"unknown tool {tool}")
+
+    async def aclose(self) -> None:
+        await self.browser.aclose()

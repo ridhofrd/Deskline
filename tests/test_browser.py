@@ -10,7 +10,7 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from playwright.async_api import BrowserContext, Route
 
-from deskline.browser import BrowserExecutor
+from deskline.agent import AgentExecutor
 from deskline.config import Settings
 from deskline.hands import is_private_host
 from deskline.live import LiveFeed
@@ -61,9 +61,11 @@ async def run(settings: Settings, llm: FakeLLM, task: Task) -> tuple[str, list[s
     async def report(note: str) -> None:
         notes.append(note)
 
-    executor = BrowserExecutor(settings, llm.as_client(), on_context=serve_shop)
+    executor = AgentExecutor(settings, llm.as_client(), on_context=serve_shop)
     try:
-        return await executor.run(task, report), notes
+        result = await executor.run(task, report)
+        assert isinstance(result, str)
+        return result, notes
     finally:
         await executor.aclose()
 
@@ -100,7 +102,7 @@ async def test_streams_the_screen_only_while_someone_watches(
     )
 
     async def run_with(watching: bool) -> None:
-        executor = BrowserExecutor(
+        executor = AgentExecutor(
             settings, FakeLLM(*turns).as_client(), on_context=serve_shop, frames=feed
         )
         try:

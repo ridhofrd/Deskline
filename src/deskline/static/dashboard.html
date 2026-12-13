@@ -78,9 +78,30 @@
       <label for="task-input">New task</label>
       <textarea id="task-input" rows="2" maxlength="2000" required
         placeholder="Find the opening hours of the National Museum in Jakarta"></textarea>
+      <fieldset id="app-picker" class="apps" hidden>
+        <legend>Apps it may use</legend>
+        <div id="app-options" class="app-options"></div>
+      </fieldset>
       <button type="submit" class="primary">Send to Deskline</button>
       <p id="task-error" class="error" role="alert"></p>
     </form>
+
+    <section id="files" class="card" hidden>
+      <h2>Files</h2>
+      <h3>To phone</h3>
+      <ul id="to-phone" class="files"></ul>
+      <p id="to-phone-empty" class="muted small">Nothing yet. Ask Deskline to send you a file.</p>
+      <h3>From phone</h3>
+      <ul id="from-phone" class="files"></ul>
+      <p id="from-phone-empty" class="muted small">Nothing uploaded yet.</p>
+      <form id="upload-form" class="upload">
+        <label for="upload-input">Upload a file for Deskline</label>
+        <input id="upload-input" type="file" required>
+        <button type="submit" class="secondary">Upload</button>
+        <p id="upload-status" class="meta" role="status"></p>
+      </form>
+      <p id="files-error" class="error" role="alert"></p>
+    </section>
 
     <section class="card">
       <h2>Recent tasks</h2>

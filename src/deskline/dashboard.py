@@ -8,19 +8,24 @@ because task results and step notes can contain words taken from untrusted web p
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from collections.abc import AsyncIterator
 from importlib import resources
 from typing import Any, cast
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
+from starlette.datastructures import UploadFile
 from twilio.jwt.access_token import AccessToken
 from twilio.jwt.access_token.grants import VoiceGrant
 
 from deskline.auth import SESSION_COOKIE, SESSION_SECONDS, DashboardAuth, Login
-from deskline.config import Settings
+from deskline.config import KNOWN_APPS, Settings
+from deskline.files_hands import MAX_CHUNK, TRANSFER
+from deskline.hands import ToolError
 from deskline.live import LiveFeed
 from deskline.security import BROWSER_IDENTITY
 from deskline.services import Services
@@ -51,6 +56,7 @@ class Decide(BaseModel):
 
 class NewTask(BaseModel):
     description: str = Field(min_length=1, max_length=MAX_TASK_LENGTH)
+    apps: list[str] = Field(default_factory=lambda: ["browser"], max_length=len(KNOWN_APPS))
 
 
 def _auth(request: Request) -> DashboardAuth:
@@ -92,6 +98,7 @@ def _task_json(task: Task) -> dict[str, Any]:
         "result": task.result,
         "created_at": task.created_at,
         "updated_at": task.updated_at,
+        "apps": list(task.apps),
     }
 
 
@@ -146,6 +153,7 @@ async def me(request: Request) -> dict[str, Any]:
         "logged_in": auth.session_is_valid(request.cookies.get(SESSION_COOKIE)),
         "agent_name": _services(request).settings.agent_name,
         "calling": _services(request).settings.browser_calling_ready,
+        "apps": [a for a in KNOWN_APPS if a in _services(request).settings.deskline_apps],
     }
 
 
@@ -191,7 +199,12 @@ async def create_task(body: NewTask, request: Request) -> dict[str, Any]:
     description = body.description.strip()
     if not description:
         raise HTTPException(status_code=422, detail="the task is empty")
-    task = await _services(request).store.create(description, caller="dashboard")
+    settings = _services(request).settings
+    apps = tuple(dict.fromkeys(a.lower() for a in body.apps)) or ("browser",)
+    unknown = [a for a in apps if a not in settings.deskline_apps]
+    if unknown:
+        raise HTTPException(status_code=422, detail=f"apps not enabled: {', '.join(unknown)}")
+    task = await _services(request).store.create(description, caller="dashboard", apps=apps)
     return _task_json(task)
 
 
@@ -314,3 +327,87 @@ async def events(request: Request) -> StreamingResponse:
         media_type="text/event-stream",
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
     )
+
+
+# --- files: the phone transfer folders (and the shared folders, read-only here) ---
+
+
+async def _files(request: Request, op: str, args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        result = await _services(request).hands.call(f"files.{op}", args)
+    except ToolError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return cast(dict[str, Any], result) if isinstance(result, dict) else {"items": result}
+
+
+@router.get("/api/files", dependencies=[Depends(require_owner)])
+async def list_files(request: Request, path: str = "") -> dict[str, Any]:
+    """The shared folders (no path), or what's in one folder."""
+    if not path:
+        return {"shares": (await _files(request, "shares", {}))["items"]}
+    return await _files(request, "list", {"path": path})
+
+
+@router.get("/api/files/download", dependencies=[Depends(require_owner)])
+async def download(request: Request, path: str) -> StreamingResponse:
+    first = await _files(request, "read_chunk", {"path": path, "offset": 0, "size": MAX_CHUNK})
+    name = str(first.get("name", "download"))
+
+    async def chunks() -> AsyncIterator[bytes]:
+        part, offset = first, 0
+        while True:
+            data = base64.b64decode(str(part.get("data", "")))
+            yield data
+            offset += len(data)
+            if part.get("eof") or not data:
+                return
+            part = await _files(request, "read_chunk", {"path": path, "offset": offset})
+
+    return StreamingResponse(
+        chunks(),
+        media_type="application/octet-stream",
+        headers={
+            # Always a download, never shown as a page: files can hold anything.
+            "Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}",
+            "Content-Security-Policy": "sandbox; default-src 'none'",
+            "Cache-Control": "no-store",
+        },
+    )
+
+
+@router.post("/api/files/upload", dependencies=[Depends(require_owner), Depends(_same_origin)])
+async def upload(request: Request) -> dict[str, Any]:
+    """Save a file from the phone into from-phone (form field "file")."""
+    limit = _services(request).settings.upload_max_mb * 1024 * 1024
+    # Checked before the body is read; the server refuses bodies longer than declared.
+    declared = request.headers.get("content-length")
+    if declared is None or not declared.isdigit():
+        raise HTTPException(status_code=411, detail="the upload needs a Content-Length")
+    if int(declared) > limit + 64 * 1024:
+        raise HTTPException(status_code=413, detail="the file is too large")
+    form = await request.form(max_files=1, max_fields=1)
+    file = form.get("file")
+    if not isinstance(file, UploadFile):
+        raise HTTPException(status_code=422, detail="no file in the upload")
+    begun = await _files(request, "upload_begin", {"name": file.filename or "upload"})
+    upload_id = str(begun.get("upload_id", ""))
+    size = 0
+    try:
+        while chunk := await file.read(MAX_CHUNK):
+            size += len(chunk)
+            if size > limit:
+                raise HTTPException(status_code=413, detail="the file is too large")
+            data = base64.b64encode(chunk).decode()
+            await _files(request, "upload_chunk", {"upload_id": upload_id, "data": data})
+        return await _files(request, "upload_end", {"upload_id": upload_id})
+    except BaseException:
+        await _files(request, "upload_abort", {"upload_id": upload_id})
+        raise
+
+
+@router.delete("/api/files", dependencies=[Depends(require_owner), Depends(_same_origin)])
+async def delete_file(request: Request, path: str) -> dict[str, Any]:
+    """Remove a file from to-phone or from-phone (it goes to the trash)."""
+    if path.split("/", 1)[0] not in TRANSFER:
+        raise HTTPException(status_code=403, detail="only to-phone and from-phone files")
+    return await _files(request, "delete", {"path": path})

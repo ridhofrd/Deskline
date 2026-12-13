@@ -10,9 +10,13 @@ from typing import Annotated, Any, Literal
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from deskline.files_hands import parse_shares
+
 # A topic on a public ntfy server is the only thing keeping strangers from reading or
 # sending notices, so it has to be long and random.
 NTFY_TOPIC_RE = re.compile(r"[A-Za-z0-9_-]{24,64}")
+# Every app Deskline knows; DESKLINE_APPS picks which are enabled.
+KNOWN_APPS = ("browser", "files")
 
 
 class Settings(BaseSettings):
@@ -73,6 +77,16 @@ class Settings(BaseSettings):
     # them over this Unix socket, e.g. /run/deskline/hands.sock. See docs/ARCHITECTURE.md.
     hands_socket: str = ""
 
+    # Apps the agent may use. A task gets only the apps it asks for (Browser by default).
+    deskline_apps: Annotated[frozenset[str], NoDecode] = frozenset({"browser", "files"})
+    # Folders the agent may work in: "Name=/absolute/path:rw;Other=/path:ro". Changes in a
+    # read-write folder still wait for your OK unless APPROVE_CHANGES is false.
+    shares: str = ""
+    # Where the to-phone and from-phone folders live (default: DATA_DIR/transfer).
+    transfer_dir: Path | None = None
+    # Largest file you can upload from the dashboard.
+    upload_max_mb: int = 100
+
     # Approvals. Actions that send data out or can't be undone always wait for your OK.
     # Actions that change something you can undo (filling in a form field) wait too,
     # unless this is false.
@@ -106,6 +120,27 @@ class Settings(BaseSettings):
     def _split_numbers(cls, value: object) -> object:
         if isinstance(value, str):
             return frozenset(n.strip() for n in value.split(",") if n.strip())
+        return value
+
+    @field_validator("deskline_apps", mode="before")
+    @classmethod
+    def _split_apps(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(a.strip().lower() for a in value.split(",") if a.strip())
+        return value
+
+    @field_validator("deskline_apps")
+    @classmethod
+    def _known_apps(cls, value: frozenset[str]) -> frozenset[str]:
+        unknown = value - set(KNOWN_APPS)
+        if unknown:
+            raise ValueError(f"unknown apps in DESKLINE_APPS: {', '.join(sorted(unknown))}")
+        return value
+
+    @field_validator("shares")
+    @classmethod
+    def _check_shares(cls, value: str) -> str:
+        parse_shares(value)  # raises ValueError with a readable message
         return value
 
     @field_validator("ntfy_topic")
@@ -161,6 +196,10 @@ class Settings(BaseSettings):
             and self.twilio_twiml_app_sid.startswith("AP")
             and "xxxx" not in self.twilio_twiml_app_sid
         )
+
+    @property
+    def transfer_path(self) -> Path:
+        return self.transfer_dir or self.data_dir / "transfer"
 
     @property
     def db_path(self) -> Path:

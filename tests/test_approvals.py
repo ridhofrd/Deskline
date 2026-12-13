@@ -11,8 +11,8 @@ from urllib.parse import urlsplit
 from fastapi.testclient import TestClient
 from playwright.async_api import BrowserContext, Route
 
+from deskline.agent import AgentExecutor
 from deskline.app import create_app
-from deskline.browser import BrowserExecutor
 from deskline.config import Settings
 from deskline.notify import LogNotifier
 from deskline.permissions import ApprovalRequest, AskOwner, Decision, Policy, Risk
@@ -232,9 +232,11 @@ async def run_browser(
     async def report(note: str) -> None:
         notes.append(note)
 
-    executor = BrowserExecutor(settings, llm.as_client(), on_context=serve_form)
+    executor = AgentExecutor(settings, llm.as_client(), on_context=serve_form)
     try:
-        return await executor.run(task, report, ask), notes
+        result = await executor.run(task, report, ask)
+        assert isinstance(result, str)
+        return result, notes
     finally:
         await executor.aclose()
 

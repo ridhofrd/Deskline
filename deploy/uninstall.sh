@@ -7,6 +7,16 @@ set -euo pipefail
 
 [[ $EUID -eq 0 ]] || { echo "Run with sudo." >&2; exit 1; }
 
+# Take back the access the installer gave the agent to your folders.
+shares=/etc/systemd/system/deskline-hands.service.d/shares.conf
+if [[ -f $shares ]]; then
+  sed -n 's/^Bind\(ReadOnly\)\{0,1\}Paths=\([^:]*\):.*/\2/p' "$shares" | while read -r folder; do
+    setfacl -R -x u:deskline-agent "$folder" 2>/dev/null || true
+    find "$folder" -type d -exec setfacl -x d:u:deskline-agent {} + 2>/dev/null || true
+  done
+fi
+rm -rf /etc/systemd/system/deskline-hands.service.d
+
 units=(deskline-tunnel deskline deskline-hands deskline-xvfb deskline-firewall)
 for unit in "${units[@]}"; do
   systemctl disable --now "$unit.service" 2>/dev/null || true

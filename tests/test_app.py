@@ -141,7 +141,11 @@ def test_keypad_pin_then_task_then_sms(settings: Settings) -> None:
     assert notifier.sent and notifier.sent[0].startswith("Done, task 1 (Find the cheapest flight")
     # The tool result was fed back to the model before it spoke.
     second_request = llm.completions.requests[1]["messages"]
-    expected = {"role": "tool", "tool_call_id": "call_1", "content": "queued as task 1"}
+    expected = {
+        "role": "tool",
+        "tool_call_id": "call_1",
+        "content": "queued as task 1 (apps: browser)",
+    }
     assert second_request[-1] == expected
 
 
