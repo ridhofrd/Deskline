@@ -1,36 +1,45 @@
+# The brain: gateway, front desk, worker loop, approvals, notices and all model calls.
+# Holds the keys (deskline.env) and the task database. Never touches the web pages, files or
+# terminal the agent works on: it asks the hands (deskline-hands.service) over a socket.
 [Unit]
-Description=Deskline voice agent
-After=network-online.target deskline-xvfb.service
-Wants=network-online.target
-Requires=deskline-xvfb.service
+Description=Deskline (brain)
+After=network-online.target deskline-hands.service
+Wants=network-online.target deskline-hands.service
 
 [Service]
 User=deskline
 Group=deskline
 WorkingDirectory=/var/lib/deskline
+# Your .env, then the service's own settings, which win (later files override earlier ones).
 EnvironmentFile=/etc/deskline/deskline.env
-Environment=DISPLAY=:99
-Environment=DATA_DIR=/var/lib/deskline/data
-Environment=UV_PROJECT_ENVIRONMENT=/var/lib/deskline/venv
-ExecStart=/usr/bin/uv run --project /opt/deskline --frozen --no-dev deskline --host 127.0.0.1 --port 8000
+EnvironmentFile=/etc/deskline/service.env
+ExecStart=/opt/deskline/venv/bin/deskline --host 127.0.0.1 --port 8000
 Restart=always
 RestartSec=5
 
-# Sandbox: the agent can write only to its own home, and sees none of yours.
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
 ReadWritePaths=/var/lib/deskline
-# Private, writable /tmp for the browser. The X display is still reachable: Xvfb also
-# listens on an abstract socket, which a private /tmp does not hide.
+# The hands' socket directory: the brain can connect, never write.
+ReadOnlyPaths=-/run/deskline
+InaccessiblePaths=-/var/lib/deskline-agent
 PrivateTmp=yes
 PrivateDevices=yes
 ProtectKernelTunables=yes
 ProtectKernelModules=yes
+ProtectKernelLogs=yes
 ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
 LockPersonality=yes
-MemoryMax=2G
-CPUQuota=150%
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
+SystemCallArchitectures=native
+UMask=0077
+MemoryMax=1G
 
 [Install]
 WantedBy=multi-user.target

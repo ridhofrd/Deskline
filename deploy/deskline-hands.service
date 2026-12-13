@@ -1,0 +1,52 @@
+# The hands: the agent's browser (and later its file tools and terminal), as their own user.
+# No keys, no task history, no access to your home folder, and a firewall rule keeps them
+# off localhost and your networks. Only the brain can talk to them, over a Unix socket.
+[Unit]
+Description=Deskline (hands)
+After=network-online.target deskline-xvfb.service deskline-firewall.service
+Wants=network-online.target
+Requires=deskline-xvfb.service deskline-firewall.service
+
+[Service]
+User=deskline-agent
+Group=deskline-agent
+WorkingDirectory=/var/lib/deskline-agent
+Environment=DISPLAY=:99
+Environment=HOME=/var/lib/deskline-agent
+Environment=HANDS_SOCKET=/run/deskline/hands.sock
+Environment=HANDS_ALLOWED_USERS=deskline
+Environment=HANDS_DATA_DIR=/var/lib/deskline-agent
+Environment=PLAYWRIGHT_BROWSERS_PATH=/opt/deskline/ms-playwright
+# Browser settings only, copied from your .env by the installer. Never a secret.
+EnvironmentFile=-/etc/deskline-agent/hands.env
+ExecStart=/opt/deskline/venv/bin/deskline-hands
+Restart=always
+RestartSec=5
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/deskline-agent /run/deskline
+InaccessiblePaths=-/etc/deskline -/var/lib/deskline
+PrivateTmp=yes
+# ...but the virtual screen's socket from the shared /tmp, so the browser finds display :99.
+BindReadOnlyPaths=-/tmp/.X11-unix
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+# Chromium needs its JIT and its own sandbox (user namespaces), so no
+# MemoryDenyWriteExecute or RestrictNamespaces here.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
+UMask=0077
+MemoryMax=2G
+CPUQuota=150%
+
+[Install]
+WantedBy=multi-user.target

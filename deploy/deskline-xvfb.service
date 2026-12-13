@@ -1,12 +1,17 @@
+# The virtual screen the agent's browser draws on (display :99). It belongs to the hands.
 [Unit]
-Description=Virtual screen for the Deskline agent's browser
+Description=Deskline virtual screen
 After=network.target
 
 [Service]
-User=deskline
+User=deskline-agent
+Group=deskline-agent
 ExecStart=/usr/bin/Xvfb :99 -screen 0 1280x800x24 -nolisten tcp
 Restart=on-failure
 NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+# Xvfb puts its socket in the shared /tmp/.X11-unix, where the hands look for display :99.
 PrivateTmp=no
 
 [Install]

@@ -1,0 +1,28 @@
+# The Cloudflare Tunnel that lets Twilio reach /twiml and /relay (nothing else is public).
+# Runs as a throwaway user; the tunnel credentials are handed to it by systemd.
+[Unit]
+Description=Deskline public tunnel (Cloudflare)
+After=network-online.target deskline.service
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+LoadCredential=tunnel.json:/etc/deskline-tunnel/tunnel.json
+ExecStart=/usr/bin/cloudflared --no-autoupdate tunnel --config /etc/deskline-tunnel/config.yml run
+Restart=always
+RestartSec=5
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+CapabilityBoundingSet=
+LockPersonality=yes
+
+[Install]
+WantedBy=multi-user.target

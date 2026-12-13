@@ -1,0 +1,14 @@
+# Keeps the hands user (deskline-agent) off localhost and private networks. See firewall.nft.
+[Unit]
+Description=Deskline firewall rule for the agent
+Before=deskline-hands.service
+After=nftables.service ufw.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/nft -f /etc/deskline-agent/firewall.nft
+ExecStop=/usr/bin/nft delete table inet deskline_agent
+
+[Install]
+WantedBy=multi-user.target

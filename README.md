@@ -191,7 +191,15 @@ Needs the Twilio setup above, plus:
 Calls from the dashboard count as the owner and skip the PIN, because you already signed in with the dashboard password.
 
 ### Run it on the laptop (CachyOS / Arch)
-`deploy/install.sh` sets Deskline up as system services with a virtual screen (Xvfb) and systemd sandboxing. It's being reworked for the two-user brain and hands design and hasn't been run on CachyOS yet; read it before running it with sudo.
+`deploy/install.sh` sets Deskline up as system services, split into the brain and the hands (see *Brain and hands* above). Read it first: it's commented step by step. Then:
+
+```bash
+sudo bash deploy/install.sh      # stop `uv run deskline` and any cloudflared you started by hand first
+```
+
+It creates two users with no login (`deskline` for the brain, `deskline-agent` for the hands), puts the app in `/opt/deskline`, your `.env` in `/etc/deskline/` (readable only by the brain), adds a firewall rule that keeps the agent user off localhost and your networks, and starts five services: the firewall rule, the virtual screen, the hands, Deskline and, if `~/.cloudflared/config.yml` exists, the tunnel. It finishes by checking itself, including that the agent user can't read your keys or reach Deskline's port. Run it again to upgrade; `deploy/uninstall.sh` removes it (add `--purge` to delete the data too).
+
+Logs: `journalctl -u deskline -u deskline-hands -f`.
 
 ## Development
 ```bash

@@ -1,62 +1,155 @@
 #!/usr/bin/env bash
-# Install Deskline on the laptop (CachyOS / Arch) as a sandboxed system service.
+# Install (or upgrade) Deskline on the laptop (CachyOS / Arch) as system services.
 #
-#   sudo bash deploy/install.sh         from the project folder, after filling in .env
+#   sudo bash deploy/install.sh            from the project folder, after filling in .env
 #
-# What it does:
-#   - creates a locked-down system user "deskline" (no login, no sudo, own home)
-#   - copies the app to /opt/deskline and your .env to /etc/deskline/deskline.env
-#   - installs Python packages and the browser for that user only
-#   - starts a virtual screen (Xvfb :99) and the Deskline service on it
+# Read this before running it. What it does, in order:
+#   1. Installs system packages: Python, uv, Xvfb, nftables and the browser's libraries.
+#   2. Creates two locked-down system users (no login, no sudo, no access to /home):
+#        deskline        the brain: holds your keys and the task database
+#        deskline-agent  the hands: runs the agent's browser, sees no secret
+#   3. Copies the app to /opt/deskline (read-only, owned by root) and installs its Python
+#      packages and Chromium there.
+#   4. Copies your .env to /etc/deskline/deskline.env, readable only by root and the brain.
+#      The hands get /etc/deskline-agent/hands.env with the browser settings only.
+#   5. Adds a firewall rule (nftables table "deskline_agent") that keeps the agent user off
+#      localhost, your home network and your tailnet. Other users are not affected.
+#   6. Installs and starts the services: deskline-firewall, deskline-xvfb, deskline-hands,
+#      deskline, and deskline-tunnel if ~/.cloudflared/config.yml exists.
+#   7. Checks the result: health, the hands' socket, and that the agent user can't read your
+#      keys or reach Deskline's own port.
 #
-# Not tested on CachyOS yet: read it before running, and report any errors.
+# Running it again upgrades the app and restarts the services; your data is kept.
+# deploy/uninstall.sh removes the services (and, with --purge, the users and data).
 set -euo pipefail
 
 APP_DIR=/opt/deskline
-DATA_DIR=/var/lib/deskline
-ENV_FILE=/etc/deskline/deskline.env
+BRAIN_HOME=/var/lib/deskline
+HANDS_HOME=/var/lib/deskline-agent
 SRC_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+UNIT_DIR=/etc/systemd/system
 
-if [[ $EUID -ne 0 ]]; then
-  echo "Run with sudo." >&2
-  exit 1
+say() { printf '\n==> %s\n' "$*"; }
+fail() { printf 'Error: %s\n' "$*" >&2; exit 1; }
+
+[[ $EUID -eq 0 ]] || fail "run with sudo."
+[[ -f "$SRC_DIR/.env" ]] || fail "no .env in $SRC_DIR. Copy .env.example to .env and fill it in."
+if ss -Hltn 'sport = :8000' | grep -q . && ! systemctl is-active --quiet deskline; then
+  fail "something already listens on port 8000. Stop your development server (uv run deskline) first."
 fi
-if [[ ! -f "$SRC_DIR/.env" ]]; then
-  echo "No .env in $SRC_DIR. Copy .env.example to .env and fill it in first." >&2
-  exit 1
+
+say "1. System packages"
+pacman -S --needed --noconfirm python uv nftables xorg-server-xvfb curl \
+  nss at-spi2-core libcups libxkbcommon libxcomposite libxdamage libxrandr mesa pango alsa-lib
+
+say "2. Users"
+make_user() { # name, home
+  if ! id "$1" &>/dev/null; then
+    useradd --system --create-home --home-dir "$2" --shell /usr/bin/nologin --user-group "$1"
+  fi
+  chown "$1:$1" "$2"
+  chmod 700 "$2"
+}
+make_user deskline "$BRAIN_HOME"
+make_user deskline-agent "$HANDS_HOME"
+# The agent must never be in the brain's group: that group can read the keys.
+if id -nG deskline-agent | tr ' ' '\n' | grep -qx deskline; then
+  fail "deskline-agent is in the deskline group; remove it (gpasswd -d deskline-agent deskline)."
 fi
 
-echo "==> System packages"
-pacman -S --needed --noconfirm python uv xorg-server-xvfb nss at-spi2-core libcups \
-  libxkbcommon libxcomposite libxdamage libxrandr mesa pango alsa-lib
-
-echo "==> Service user"
-if ! id deskline &>/dev/null; then
-  useradd --system --create-home --home-dir "$DATA_DIR" --shell /usr/bin/nologin deskline
-fi
-chmod 700 "$DATA_DIR"
-
-echo "==> App files"
-install -d -m 755 "$APP_DIR"
+say "3. App, Python packages and Chromium in $APP_DIR"
+install -d -m 755 -o root -g root "$APP_DIR"
 cp -r "$SRC_DIR/src" "$SRC_DIR/pyproject.toml" "$SRC_DIR/uv.lock" "$SRC_DIR/README.md" \
-  "$SRC_DIR/LICENSE" "$SRC_DIR/.python-version" "$APP_DIR/"
-chown -R root:root "$APP_DIR"
-# The virtual environment lives in the service user's home, so the app code stays read-only.
-install -d -m 750 -o root -g deskline /etc/deskline
-install -m 640 -o root -g deskline "$SRC_DIR/.env" "$ENV_FILE"
-
-echo "==> Python packages and browser (as the deskline user)"
-sudo -u deskline -H env UV_PROJECT_ENVIRONMENT="$DATA_DIR/venv" \
+  "$SRC_DIR/LICENSE" "$APP_DIR/"
+# The system Python (not one uv downloads into root's home, which the services can't read).
+UV_PROJECT_ENVIRONMENT="$APP_DIR/venv" UV_PYTHON=/usr/bin/python3 UV_PYTHON_DOWNLOADS=never \
   uv sync --project "$APP_DIR" --frozen --no-dev
-sudo -u deskline -H env UV_PROJECT_ENVIRONMENT="$DATA_DIR/venv" \
-  uv run --project "$APP_DIR" --frozen --no-dev playwright install chromium
+PLAYWRIGHT_BROWSERS_PATH="$APP_DIR/ms-playwright" "$APP_DIR/venv/bin/playwright" install chromium
+chown -R root:root "$APP_DIR"
+chmod -R u=rwX,go=rX "$APP_DIR"
 
-echo "==> Services"
-install -m 644 "$SRC_DIR/deploy/deskline-xvfb.service" /etc/systemd/system/
-install -m 644 "$SRC_DIR/deploy/deskline.service" /etc/systemd/system/
+say "4. Settings"
+install -d -m 750 -o root -g deskline /etc/deskline
+install -m 640 -o root -g deskline "$SRC_DIR/.env" /etc/deskline/deskline.env
+# Read after deskline.env, so these win over anything in your .env.
+cat > /etc/deskline/service.env <<EOF
+HANDS_SOCKET=/run/deskline/hands.sock
+DATA_DIR=$BRAIN_HOME/data
+EOF
+chmod 640 /etc/deskline/service.env
+chgrp deskline /etc/deskline/service.env
+install -d -m 755 -o root -g root /etc/deskline-agent
+# Only these browser settings, never anything else from .env.
+grep -E '^(WORKER_HEADLESS|WORKER_BROWSER_PATH|WORKER_ALLOW_PRIVATE_HOSTS)=' "$SRC_DIR/.env" \
+  > /etc/deskline-agent/hands.env || true
+chmod 644 /etc/deskline-agent/hands.env
+install -m 644 "$SRC_DIR/deploy/firewall.nft" /etc/deskline-agent/firewall.nft
+install -m 644 "$SRC_DIR/deploy/tmpfiles.conf" /etc/tmpfiles.d/deskline.conf
+systemd-tmpfiles --create /etc/tmpfiles.d/deskline.conf
+
+say "5. Services"
+for unit in deskline-firewall deskline-xvfb deskline-hands deskline; do
+  install -m 644 "$SRC_DIR/deploy/$unit.service" "$UNIT_DIR/"
+done
+units=(deskline-firewall deskline-xvfb deskline-hands deskline)
+
+user_home="$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)"
+tunnel_config="$user_home/.cloudflared/config.yml"
+if [[ -f "$tunnel_config" ]]; then
+  tunnel_id="$(awk '/^tunnel:/ {print $2}' "$tunnel_config")"
+  creds="$user_home/.cloudflared/$tunnel_id.json"
+  [[ -n "$tunnel_id" && -f "$creds" ]] || fail "found $tunnel_config but not its credentials file."
+  install -d -m 755 -o root -g root /etc/deskline-tunnel
+  install -m 600 -o root -g root "$creds" /etc/deskline-tunnel/tunnel.json
+  sed 's|^credentials-file:.*|credentials-file: /run/credentials/deskline-tunnel.service/tunnel.json|' \
+    "$tunnel_config" > /etc/deskline-tunnel/config.yml
+  chmod 644 /etc/deskline-tunnel/config.yml
+  install -m 644 "$SRC_DIR/deploy/deskline-tunnel.service" "$UNIT_DIR/"
+  units+=(deskline-tunnel)
+else
+  echo "No $tunnel_config: skipping the tunnel service."
+fi
+
 systemctl daemon-reload
-systemctl enable --now deskline-xvfb.service deskline.service
+systemctl enable "${units[@]}"
+systemctl restart "${units[@]}"
+
+say "6. Checks"
+ok=1
+for _ in $(seq 30); do
+  curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1 && break
+  sleep 1
+done
+if curl -fsS http://127.0.0.1:8000/health >/dev/null 2>&1; then
+  echo "OK    Deskline answers on 127.0.0.1:8000"
+else
+  echo "FAIL  Deskline isn't answering: journalctl -u deskline -n 50"; ok=0
+fi
+if [[ -S /run/deskline/hands.sock ]]; then
+  echo "OK    the hands are listening"
+else
+  echo "FAIL  no hands socket: journalctl -u deskline-hands -n 50"; ok=0
+fi
+if sudo -u deskline-agent cat /etc/deskline/deskline.env >/dev/null 2>&1; then
+  echo "FAIL  the agent user can read your keys"; ok=0
+else
+  echo "OK    the agent user can't read your keys"
+fi
+if sudo -u deskline-agent curl -fsS -m 3 http://127.0.0.1:8000/health >/dev/null 2>&1; then
+  echo "FAIL  the agent user can reach Deskline's port"; ok=0
+else
+  echo "OK    the agent user can't reach localhost"
+fi
+if sudo -u deskline-agent curl -fsS -m 5 -o /dev/null https://example.com; then
+  echo "OK    the agent user can reach the web"
+else
+  echo "FAIL  the agent user can't reach the web (DNS or firewall)"; ok=0
+fi
 
 echo
-echo "Done. Check it with:  systemctl status deskline   and   journalctl -u deskline -f"
-echo "Health check:         curl http://127.0.0.1:8000/health"
+if [[ $ok -eq 1 ]]; then
+  echo "Done. Logs: journalctl -u deskline -u deskline-hands -f"
+else
+  echo "Installed, but some checks failed (above)."
+  exit 1
+fi
