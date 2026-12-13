@@ -21,10 +21,10 @@ Cursor, Gemini or any other).
 
 ## Before every commit
 
-    python -m uv run ruff check .
-    python -m uv run ruff format --check .
-    python -m uv run pyright
-    python -m uv run pytest -p no:cacheprovider --basetemp <a writable temp folder>
+    uv run ruff check .
+    uv run ruff format --check .
+    uv run pyright
+    uv run pytest
 
 ## Secrets
 
