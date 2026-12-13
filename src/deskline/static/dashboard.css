@@ -72,6 +72,8 @@ button:disabled { opacity: 0.6; cursor: default; }
   font-size: 17px;
   font-weight: 700;
 }
+.stop.subtle { background: var(--line); color: var(--text); font-size: 15px; font-weight: 600; padding: 12px; }
+.stop.subtle[data-confirm] { background: var(--bad); color: #fff; }
 .secondary { background: var(--line); color: var(--text); font-weight: 600; padding: 11px 14px; }
 .secondary[aria-pressed="true"] { background: var(--warn); color: #0b0d12; }
 .link { background: none; color: var(--muted); padding: 8px 0 8px 12px; font-size: 14px; }

@@ -143,7 +143,8 @@ We started with Twilio because Conversation Relay hands Deskline text rather tha
 - **A real browser worker**: it reads each page as text, picks one action at a time (open, click, type, choose, scroll, back, screenshot) and reports a result. Every step is logged.
 - Worker safety: no local files or home-network addresses, never fills password or card fields, and treats page text as untrusted.
 - **Approvals**: every action has a risk level. Following links, scrolling and searching run on their own. Filling in forms, and anything that submits, buys, sends, posts, deletes or logs in, pauses the task and asks you on the dashboard, with the exact action spelled out. Waiting doesn't count against the task's time limit; no answer in 10 minutes counts as no.
-- An SMS is sent when a task finishes.
+- An SMS is sent when a task finishes. **Push notices** through [ntfy](https://ntfy.sh) tell your phone when a task needs your OK or is done. They say only "Task 4 needs your OK", never what the task is, because they pass through a public server.
+- **Your history, your call**: tasks, their logs and approvals are deleted after `KEEP_HISTORY_DAYS` (30 by default, 0 keeps them), and any task can be deleted from the dashboard. Screenshots are never stored.
 - **A live dashboard for your phone**: the agent's screen as it works, every step, the result, a stop button and a box to send new tasks. Behind a password, with screenshots taken only while someone is watching.
 - **Call from the dashboard**: a Call button talks to the agent through your browser's microphone, no phone needed (Twilio Voice JavaScript SDK).
 - A text chat mode for working on the persona without paying for calls.
@@ -168,6 +169,11 @@ uv run deskline-chat                                                            
 1. Set `DASHBOARD_PASSWORD` in `.env` (12+ characters).
 2. Start the server: `uv run deskline`, then open http://localhost:8000 and sign in.
 3. To open it on your phone, put the server behind an HTTPS tunnel (next section) and open that URL. With Cloudflare, use a named tunnel: quick tunnels (`trycloudflare.com`) hold back the live updates the dashboard relies on.
+
+### Get notices on your phone (ntfy)
+1. Install the ntfy app (Android or iOS).
+2. Make a random topic, `openssl rand -hex 16`, and put it in `NTFY_TOPIC` in `.env`. Anyone who knows the topic can read your notices, so treat it like a password.
+3. In the app, subscribe to that topic on `ntfy.sh`. Set `DASHBOARD_URL` to your dashboard's private address so tapping a notice opens it.
 
 ### Take real calls
 1. Upgrade your Twilio account. Conversation Relay isn't available on free trials.

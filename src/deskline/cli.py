@@ -34,8 +34,11 @@ class _EchoStore(TaskStore):
 
 
 class _PrintNotifier:
-    async def send(self, text: str) -> None:
+    async def send(self, text: str, notice: str | None = None, *, urgent: bool = False) -> None:
         print(f"\n[sms] {text}\n", flush=True)
+
+    async def aclose(self) -> None:
+        return None
 
 
 async def _ask(prompt: str) -> str:

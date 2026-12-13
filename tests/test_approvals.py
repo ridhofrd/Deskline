@@ -68,8 +68,11 @@ class Recorder:
     def __init__(self) -> None:
         self.sent: list[str] = []
 
-    async def send(self, text: str) -> None:
+    async def send(self, text: str, notice: str | None = None, *, urgent: bool = False) -> None:
         self.sent.append(text)
+
+    async def aclose(self) -> None:
+        return None
 
 
 async def until(check: Any) -> None:

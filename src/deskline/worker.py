@@ -191,7 +191,9 @@ class Worker:
         await self._store.add_step(task.id, f"Asked for approval: {request.summary}")
         await self._notifier.send(
             f"Task {task.id} needs your OK: {request.summary}. "
-            "Approve or decline it on the dashboard."
+            "Approve or decline it on the dashboard.",
+            f"Task {task.id} needs your OK. Open the dashboard to answer.",
+            urgent=True,
         )
         paused_from = self._paused_since = time.monotonic()
         try:
@@ -230,7 +232,10 @@ class Worker:
             return
         await self._store.update(task.id, status=status, result=result, progress="")
         word = "Done" if status == Status.DONE else "Failed"
-        await self._notifier.send(f"{word}, task {task.id} ({task.description}): {result}")
+        await self._notifier.send(
+            f"{word}, task {task.id} ({task.description}): {result}",
+            f"Task {task.id} is done." if status == Status.DONE else f"Task {task.id} failed.",
+        )
 
 
 async def stop(task: asyncio.Task[None]) -> None:

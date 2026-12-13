@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from pydantic import SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+# A topic on a public ntfy server is the only thing keeping strangers from reading or
+# sending notices, so it has to be long and random.
+NTFY_TOPIC_RE = re.compile(r"[A-Za-z0-9_-]{24,64}")
 
 
 class Settings(BaseSettings):
@@ -71,6 +76,19 @@ class Settings(BaseSettings):
     # How long a task waits for your answer before the action counts as declined.
     approval_timeout_seconds: float = 10 * 60
 
+    # Push notices to your phone through ntfy (https://ntfy.sh): only short notices such as
+    # "Task 4 needs your OK", never task text or results. The topic is like a password:
+    # 24-64 letters, digits, - or _. Subscribe to it in the ntfy app.
+    ntfy_topic: SecretStr = SecretStr("")
+    ntfy_server: str = "https://ntfy.sh"
+    ntfy_token: SecretStr = SecretStr("")  # only for ntfy servers that require a login
+    # Your dashboard's address on your private network; tapping a notice opens it.
+    dashboard_url: str = ""
+
+    # History: tasks, their step logs and approvals are deleted after this many days.
+    # 0 keeps them forever. Screenshots are never stored.
+    keep_history_days: int = 30
+
     # Voice
     agent_name: str = "Deskline"
     voice_language: str = "en-US"
@@ -84,6 +102,21 @@ class Settings(BaseSettings):
     def _split_numbers(cls, value: object) -> object:
         if isinstance(value, str):
             return frozenset(n.strip() for n in value.split(",") if n.strip())
+        return value
+
+    @field_validator("ntfy_topic")
+    @classmethod
+    def _check_topic(cls, value: SecretStr) -> SecretStr:
+        topic = value.get_secret_value()
+        if topic and not NTFY_TOPIC_RE.fullmatch(topic):
+            raise ValueError("NTFY_TOPIC must be 24-64 letters, digits, - or _")
+        return value
+
+    @field_validator("keep_history_days")
+    @classmethod
+    def _check_days(cls, value: int) -> int:
+        if value < 0:
+            raise ValueError("KEEP_HISTORY_DAYS must be 0 (keep forever) or more")
         return value
 
     @field_validator("public_base_url")

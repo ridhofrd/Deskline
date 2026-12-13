@@ -221,6 +221,18 @@ async def stop_task(task_id: int, request: Request) -> dict[str, Any]:
     return {"stopped": True, "status": "cancelled"}
 
 
+@router.delete("/api/tasks/{task_id}", dependencies=[Depends(require_owner), Depends(_same_origin)])
+async def delete_task(task_id: int, request: Request) -> dict[str, Any]:
+    """Delete a finished task with its log and approvals. A running task must be stopped first."""
+    store = _services(request).store
+    task = await store.get(task_id)
+    if task is None:
+        raise HTTPException(status_code=404, detail="no such task")
+    if not await store.delete(task_id):
+        raise HTTPException(status_code=409, detail="stop the task before deleting it")
+    return {"deleted": True}
+
+
 @router.post(
     "/api/approvals/{approval_id}", dependencies=[Depends(require_owner), Depends(_same_origin)]
 )

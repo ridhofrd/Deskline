@@ -23,7 +23,7 @@ from deskline.live import LiveFeed
 from deskline.notify import Notifier, make_notifier
 from deskline.security import Access, caller_access, needs_pin, signature_is_valid
 from deskline.services import Services
-from deskline.tasks import TaskStore
+from deskline.tasks import TaskStore, keep_history
 from deskline.worker import Executor, Worker, stop
 
 log = logging.getLogger(__name__)
@@ -114,13 +114,12 @@ def create_app(
         store.add_listener(feed.on_store)
         client = llm or make_llm(cfg)
         runner = executor or make_executor(cfg, client, frames=feed)
-        worker = Worker(
-            store,
-            runner,
-            notifier or make_notifier(cfg),
-            approval_timeout=cfg.approval_timeout_seconds,
-        )
-        worker_task = asyncio.create_task(worker.run_forever(), name="worker")
+        reports = notifier or make_notifier(cfg)
+        worker = Worker(store, runner, reports, approval_timeout=cfg.approval_timeout_seconds)
+        background = [asyncio.create_task(worker.run_forever(), name="worker")]
+        if cfg.keep_history_days:
+            history = keep_history(store, cfg.keep_history_days)
+            background.append(asyncio.create_task(history, name="keep-history"))
         app.state.services = Services(cfg, store, client, worker)
         log.info("Deskline ready; Twilio webhook: %s/twiml", cfg.public_base_url)
         if app.state.auth.enabled:
@@ -128,8 +127,10 @@ def create_app(
         try:
             yield
         finally:
-            await stop(worker_task)
+            for job in background:
+                await stop(job)
             await runner.aclose()
+            await reports.aclose()
             await store.aclose()
 
     app = FastAPI(

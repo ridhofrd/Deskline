@@ -197,6 +197,16 @@ async function refreshSelected() {
   stop.textContent = "Stop task";
   stop.dataset.taskId = String(task.id);
 
+  // Live updates re-render this card; keep a pending "click again" for the same task.
+  const remove = $("delete");
+  remove.hidden = ACTIVE.has(task.status);
+  if (remove.dataset.taskId !== String(task.id)) {
+    remove.dataset.taskId = String(task.id);
+    remove.disabled = false;
+    remove.textContent = "Delete task";
+    delete remove.dataset.confirm;
+  }
+
   const list = $("steps");
   list.replaceChildren();
   for (const step of [...task.steps].reverse()) {
@@ -215,6 +225,25 @@ $("stop").addEventListener("click", async (event) => {
   } finally {
     await refreshTasks();
   }
+});
+
+// Two clicks: the first asks to confirm, the second deletes.
+$("delete").addEventListener("click", async (event) => {
+  const button = event.currentTarget;
+  if (!button.dataset.confirm) {
+    button.dataset.confirm = "1";
+    button.textContent = "Delete for good? Click again";
+    return;
+  }
+  button.disabled = true;
+  button.textContent = "Deleting…";
+  const res = await api(`/api/tasks/${button.dataset.taskId}`, { method: "DELETE" });
+  delete button.dataset.taskId; // render it afresh next time
+  if (res.ok) {
+    state.selected = null;
+    state.follow = true;
+  }
+  await refreshTasks();
 });
 
 async function decideApproval(approve) {

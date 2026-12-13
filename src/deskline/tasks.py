@@ -4,12 +4,16 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import logging
 import sqlite3
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
+
+log = logging.getLogger(__name__)
+DAY = 24 * 60 * 60
 
 
 class Status(StrEnum):
@@ -134,6 +138,13 @@ def _approval(row: tuple[object, ...]) -> Approval:
     )
 
 
+def _delete_tasks(c: sqlite3.Connection, ids: list[int]) -> None:
+    rows = [(i,) for i in ids]
+    c.executemany("DELETE FROM task_steps WHERE task_id = ?", rows)
+    c.executemany("DELETE FROM approvals WHERE task_id = ?", rows)
+    c.executemany("DELETE FROM tasks WHERE id = ?", rows)
+
+
 class TaskStore:
     """Small async wrapper around SQLite. All writes go through one lock."""
 
@@ -141,6 +152,8 @@ class TaskStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         self._conn = sqlite3.connect(path, check_same_thread=False)
         self._conn.execute("PRAGMA journal_mode=WAL")
+        # Deleted history is overwritten on disk, not just marked free.
+        self._conn.execute("PRAGMA secure_delete=ON")
         self._conn.executescript(_SCHEMA)
         self._lock = asyncio.Lock()
         self.changed = asyncio.Event()
@@ -298,6 +311,40 @@ class TaskStore:
 
         return await self._run(op)
 
+    async def delete(self, task_id: int) -> bool:
+        """Delete a finished task with its log and approvals. False if missing or active."""
+
+        def op(c: sqlite3.Connection) -> bool:
+            row = c.execute("SELECT status FROM tasks WHERE id = ?", (task_id,)).fetchone()
+            if row is None or Status(str(row[0])) in ACTIVE:
+                return False
+            _delete_tasks(c, [task_id])
+            c.commit()
+            return True
+
+        ok = await self._run(op)
+        if ok:
+            self._notify("task", task_id)
+        return ok
+
+    async def prune(self, older_than: float) -> int:
+        """Delete finished tasks last changed before this unix time. Returns how many."""
+
+        def op(c: sqlite3.Connection) -> int:
+            rows = c.execute(
+                "SELECT id FROM tasks WHERE updated_at < ? AND status NOT IN (?, ?, ?)",
+                (older_than, *ACTIVE),
+            ).fetchall()
+            ids = [int(r[0]) for r in rows]
+            _delete_tasks(c, ids)
+            c.commit()
+            return len(ids)
+
+        count = await self._run(op)
+        if count:
+            self._notify("task", 0)  # 0: several tasks changed; viewers reload the list
+        return count
+
     # --- approvals ---
 
     async def request_approval(
@@ -347,3 +394,12 @@ class TaskStore:
             return _approval(row) if row else None
 
         return await self._run(op)
+
+
+async def keep_history(store: TaskStore, days: int, every: float = DAY) -> None:
+    """Delete finished tasks older than `days`, now and then once every `every` seconds."""
+    while True:
+        count = await store.prune(time.time() - days * DAY)
+        if count:
+            log.info("deleted %d task(s) older than %d days", count, days)
+        await asyncio.sleep(every)
