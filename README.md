@@ -2,9 +2,9 @@
 
 Call a phone number, tell it what you need done on your computer, hang up. Deskline does the work on its own sandboxed desktop and texts you the result.
 
-Built for the [Twilio Voice AI Hackathon](https://twilio.devpost.com/) (Track 1: The Voice AI Agent) with Twilio **Conversation Relay** and any OpenAI-compatible model (DeepSeek Flash by default).
+Voice runs on Twilio **Conversation Relay**, and the thinking on any OpenAI-compatible model: a paid API, a free tier or a model on your own machine.
 
-> **Status: milestone 3 of 5, in progress.** Calls, security checks, the conversation, the task queue, a real browser worker and a live dashboard work. Calling from the dashboard is built and waits for its first test on a real Twilio account. Next: approvals by phone. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **Status: early development.** Calls, security checks, the conversation, the task queue, a real browser worker and a live dashboard work. Calling from the dashboard is built and waits for its first test on a real Twilio account. Next: approvals by phone. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What works now
 - Unknown numbers are rejected before the call is answered. Owners pass caller ID **and** a PIN, spoken or typed on the keypad, with the call ended after 3 wrong tries.
@@ -40,7 +40,7 @@ uv run deskline-chat                                                            
 3. To open it on your phone, put the server behind an HTTPS tunnel (next section) and open that URL.
 
 ### Take real calls
-1. Upgrade your Twilio account. Conversation Relay isn't available on free trials; hackathon participants can request a $25 promo code.
+1. Upgrade your Twilio account. Conversation Relay isn't available on free trials.
 2. Start the server: `uv run deskline` (it listens on `127.0.0.1:8000`).
 3. Expose it over HTTPS, e.g. `ngrok http 8000`, and put that URL in `PUBLIC_BASE_URL`.
 4. In the Twilio Console, set your number's **A call comes in** webhook to `POST https://<your-url>/twiml`.
@@ -67,7 +67,7 @@ uv run pyright
 ## Security notes
 - Keep `VERIFY_TWILIO_SIGNATURE=true` everywhere except local tests.
 - Set `OWNER_PIN`: caller ID alone can be faked.
-- Only turn on `DEMO_MODE` while judges need access. Demo callers can chat but can't start tasks.
+- Only turn on `DEMO_MODE` while you want other people to try it. Demo callers can chat but can't start tasks.
 - The server binds to localhost; reach it only through a tunnel.
 - The dashboard is off without a 12+ character password. Sessions are signed cookies (HttpOnly, SameSite=Strict, Secure over HTTPS) that expire after 7 days; 10 wrong passwords in 15 minutes lock sign-in for everyone until the window passes. Requests from other websites are refused, and the page only runs its own script.
 - Dashboard calling uses access tokens that last an hour, can only place calls (not receive them) through your TwiML App, and are handed out only to a signed-in dashboard. The Twilio SDK is served by Deskline itself (see `src/deskline/static/vendor/`), and the page may connect only to Twilio's call-signalling, call-quality and sound hosts.

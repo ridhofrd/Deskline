@@ -13,7 +13,7 @@ Deskline is a computer-use agent that lives on a spare Linux laptop. You give it
 - A persona, and lessons the agent learns from its own mistakes.
 - Safe enough to leave running at home for months.
 
-**Non-goals for the hackathon**
+**Non-goals for now**
 - Controlling the owner's real desktop session. The agent only gets its own sandbox.
 - Pendant firmware. The pendant is a later client of the same backend.
 
@@ -108,7 +108,7 @@ This program can operate a computer and runs on a public phone number. Treat it 
 | Fake requests pretending to be Twilio | Check `X-Twilio-Signature` on the webhook and the WebSocket handshake | Built |
 | A stranger calls the number | Caller-ID allowlist; unknown numbers get `<Reject/>` before the call is answered, which also costs nothing | Built |
 | Caller-ID spoofing | A PIN on top of the allowlist, compared in constant time, with the call ended after 3 wrong tries | Built |
-| Judges need access | Demo mode: unknown callers get a restricted session that can only run harmless, prewritten demo tasks | Built (task tools turned off for demo callers) |
+| Letting other people try it | Demo mode: unknown callers get a restricted session that can only run harmless, prewritten demo tasks | Built (task tools turned off for demo callers) |
 | **Prompt injection** from web pages | Page text is marked untrusted. The worker is told never to pay, send, delete or log in, and it refuses to fill password or card fields. Approval by phone comes in milestone 4. The sandbox holds nothing worth stealing. | Partly built |
 | API key leaks | Keys live in `.env` with permissions `600`, are never committed, and are never placed in a prompt | Built (`.env` is gitignored) |
 | Agent damages the host | It runs as a separate user with no sudo, its own home and its own virtual screen, under systemd sandboxing. It can't open local files or reach localhost or the home network. | Built (`deploy/`, not yet run on CachyOS) |
@@ -134,9 +134,7 @@ This program can operate a computer and runs on a public phone number. Treat it 
 |---|---|---|
 | 1 | **Call works**: TwiML, WebSocket, PIN gate, streamed LLM replies, interruptions, task tools, SMS when a task finishes (the worker is a stand-in) | The voice experience and the security gate |
 | 2 | **Real worker** (built): sandbox user, Xvfb, Playwright browser tasks, action log | It actually does computer work |
-| 3 | **Dashboard** (built; calling awaits a real-account test): live screenshots, task log, stop button and new tasks behind a login; a Call button using the Voice JS SDK | Judges can test without a phone; the "watch it work" moment |
+| 3 | **Dashboard** (built; calling awaits a real-account test): live screenshots, task log, stop button and new tasks behind a login; a Call button using the Voice JS SDK | Anyone can try it without a phone; the "watch it work" moment |
 | 4 | **Approvals and callbacks**: the worker pauses and Twilio calls you to approve; lessons memory; persona polish | Spoken progress updates; learning from mistakes |
-| 5 | **Hardening and submission**: systemd service, usage limits, demo mode tasks, video, write-up | Stays up through judging (Feb 4–17) |
+| 5 | **Hardening**: systemd service, usage limits, demo mode tasks, a short demo video | Runs unattended for weeks |
 | 6 | *Stretch:* pendant client through the phone app and the Twilio Voice SDK | Custom hardware |
-
-Hackathon deadline: **Jan 25, 2027, 5:00 PM PT**.
