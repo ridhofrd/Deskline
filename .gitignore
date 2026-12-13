@@ -18,3 +18,6 @@ data/
 *.sqlite3
 *.db
 logs/
+
+# Folders shared with the agent: personal files, never commit
+SandboxTest/
