@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     # unless this is false.
     approve_changes: bool = True
     # How long a task waits for your answer before the action counts as declined.
-    approval_timeout_seconds: float = 30 * 60
+    approval_timeout_seconds: float = 10 * 60
 
     # Voice
     agent_name: str = "Deskline"

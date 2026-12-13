@@ -70,7 +70,7 @@ class Worker:
         notifier: Notifier,
         *,
         task_timeout: float = 15 * 60,
-        approval_timeout: float = 30 * 60,
+        approval_timeout: float = 10 * 60,
     ) -> None:
         self._store = store
         self._executor = executor

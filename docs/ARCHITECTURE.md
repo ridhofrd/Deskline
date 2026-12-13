@@ -112,7 +112,7 @@ This program can operate a computer and runs on a public phone number. Treat it 
 | Letting other people try it | Demo mode: unknown callers get a restricted session that can only run harmless, prewritten demo tasks | Built (task tools turned off for demo callers) |
 | **Prompt injection** from web pages or files | Page and file text is marked untrusted. The worker refuses to fill password or card fields. Every tool has a risk level, and changes and anything that sends data out need the owner's approval (section 7). Once a task has read private data, every outbound action needs approval. | Built for the browser (approvals); files and terminal follow |
 | API key leaks | Keys live in `.env` with permissions `600`, are never committed, and are never placed in a prompt | Built (`.env` is gitignored) |
-| Agent damages the host | It runs as a separate user with no sudo, its own home and its own virtual screen, under systemd sandboxing. It can't open local files or reach localhost or the home network. | Built (`deploy/`, not yet run on CachyOS) |
+| Agent damages the host or steals keys | The agent's tools run in a separate hands process as `deskline-agent`: no sudo, no secrets, only shared folders, its own virtual screen, a firewall rule against localhost and the home network, systemd sandboxing. The keys stay with the brain (`deskline`) (section 8) | Planned (milestone 4b); today everything runs as the owner during development |
 | Runaway costs | A step and time limit per task (built), a daily task cap and Twilio usage triggers (planned) | Partly built |
 | Malicious dependencies | Few dependencies, a locked `uv.lock` with hashes, `pip-audit` in CI | Partly built (minimal dependency list) |
 | Losing track of what happened | An append-only action log per task, shown live on the dashboard | Built |
@@ -181,7 +181,7 @@ A task names the apps it may use: picked on the dashboard or by phone ("Terminal
 ### Approvals
 1. The worker asks for a tool that needs approval. The policy layer records a pending approval: the task, the tool, its exact arguments (the command, the URL, the file paths) and the risk.
 2. The task moves to **waiting for you**. The notifier sends a short message, and the dashboard shows Approve and Deny with the arguments as plain text.
-3. The worker waits on the task store, the same way it waits for new tasks. Approve runs the tool. Deny, or no answer within 30 minutes, returns "the owner declined" to the model, so it can try another way or give up.
+3. The worker waits on the task store, the same way it waits for new tasks. Approve runs the tool. Deny, or no answer within 10 minutes, returns "the owner declined" to the model, so it can try another way or give up.
 4. Every decision goes in the step log. Later (milestone 8) the front desk can read out and take approvals on a call.
 
 ### Take-over
@@ -194,7 +194,51 @@ The owner can take control of the app a task is using, and give it back.
 
 All of this lives only in the tailnet-only dashboard, never on the public address.
 
-## 8. Build order
+## 8. Brain and hands: how Deskline is isolated
+
+### Two processes, two users
+| | Brain | Hands |
+|---|---|---|
+| Linux user | `deskline` | `deskline-agent` |
+| Runs | Gateway, front desk, worker loop, approval policy, notifier, all model calls | Chromium on the virtual screen (Xvfb `:99`), the tmux terminal, file tools |
+| Holds | `.env` (keys, PIN, dashboard password), the task database, the session-signing key | Its browser profile, a trash folder, access to shared folders |
+| Can't touch | Shared folders | Any secret, the database, localhost or the home network (firewall rule by user) |
+
+The brain decides, the hands act. The brain sends one action at a time (`observe`, `click`, `list_folder`, `run_command`, …) over a Unix socket (`/run/deskline/hands.sock`, owned by `deskline-agent`, group `deskline`, mode 660) and gets back a text observation, a screenshot or an error. Everything the hands return is treated as untrusted, like page text today.
+
+Why: the agent's tools run where prompt injection lands. With this split, a terminal command, a malicious page or a compromised browser runs as a user that has no keys and can't read `.env`, the brain's memory or the database. A single `deskline` user, as first planned, would let `cat .env` reveal every key.
+
+For development and tests, the hands can run inside the brain's process (today's behaviour), behind the same interface.
+
+### Shared folders
+- The owner lists folders in `/etc/deskline/shares` with a name and `ro` or `rw`.
+- Each is bind-mounted to `/srv/deskline/shared/<name>`. The hands never get access to the owner's home folder, which stays `700`.
+- Access is granted with ACLs: `rwX` (or `rX` for read-only) for `deskline-agent`, plus default ACLs so files the agent creates stay fully usable by the owner.
+- Delete moves files to `/var/lib/deskline-agent/trash/<name>/`, restorable from the dashboard.
+- The first shared folder is `SandboxTest` (read-write, every change with approval). It's in `.gitignore`.
+
+### Notifications
+Notifiers are a list, each optional:
+- **ntfy** (push to the phone through ntfy.sh, on a long random topic): short notices only, such as "Task 4 needs your OK" or "Task 4 is done", with a link to the tailnet dashboard. No task text, results or file contents, because they pass through a public server.
+- **Twilio SMS**: results, once the account is live.
+- **Log**: always.
+
+### Queue and approvals
+One task runs at a time, because tasks share one browser and one screen. A task waiting for approval holds the queue for at most 10 minutes (`APPROVAL_TIMEOUT_SECONDS`, default 600); the dashboard shows queued tasks as waiting behind it.
+
+### Browser logins
+The agent never types passwords: the owner logs in through take-over (milestone 7). Sites the owner has logged in to are listed on the dashboard with a **Forget** button that clears their cookies. Cookies of any other site are cleared after each task. Approvals still guard every send, logged in or not.
+
+### Model
+One OpenAI-compatible client. During development: OpenRouter's free Muse Ember 1.1, which can read screenshots (tested) but needs about 1,000 output tokens per step because it reasons first, and allows 50 requests a day. Before testing milestones 6–7 and recording the demo, a one-time $10 OpenRouter credit raises that to 1,000 a day. DeepSeek V4.1 Flash stays the paid fallback.
+
+### Still open
+- How long task logs, results and screenshots are kept.
+- Take-over technology: terminal in the dashboard (xterm.js, vendored) and remote control of the virtual screen (existing VNC tooling versus forwarding input ourselves).
+- How tasks choose their apps: the front desk, a dashboard picker, or both; and where the app registry is configured.
+- Mapping MCP tool hints (read-only, destructive, open-world) to risk levels, and which MCP servers are allowed.
+
+## 9. Build order
 
 | # | Milestone | Proves |
 |---|---|---|
@@ -202,8 +246,9 @@ All of this lives only in the tailnet-only dashboard, never on the public addres
 | 2 | **Real worker** (built): sandbox user, Xvfb, Playwright browser tasks, action log | It actually does computer work |
 | 3 | **Dashboard** (built; calling awaits a real-account test): live screenshots, task log, stop button and new tasks behind a login; a Call button using the Voice JS SDK | Anyone can try it without a phone; the "watch it work" moment |
 | 4 | **Permissions and approvals** (built: risk levels, the taint rule, approvals on the dashboard and in `deskline-task`, a text notice; choosing apps per task arrives with the second app in milestone 5) | Nothing risky happens without the owner |
+| 4b | **Isolation and notifications**: the brain/hands split (section 8), two users, the reviewed install script, systemd services for Deskline, Xvfb and the tunnel, ntfy push notices | The agent's tools can't reach any secret; approvals reach the phone; it survives reboots |
 | 5 | **Shared folders**: file tools limited to folders the owner lists; trash instead of delete | Useful work on real files, safely |
 | 6 | **Terminal**: the agent works through a tmux session; the owner can take over in a dashboard terminal | The agent can run commands, and the owner can always step in |
 | 7 | **Take-over for the browser and other apps**: a clickable live screen; the login handoff | Logins without the model ever seeing a password |
-| 8 | **Phone and hardening**: approvals and progress on calls and callbacks, MCP tools under the same permissions, systemd services for Deskline and the tunnel, usage limits, the demo video | Runs unattended; complete for the hackathon (Jan 25) |
+| 8 | **Phone and hardening**: approvals and progress on calls and callbacks, MCP tools under the same permissions, usage limits, the demo video | Complete for the hackathon (Jan 25) |
 | 9 | *Later:* lessons memory, persona polish, the voice transport interface (section 6), then the pendant as a second voice channel | Learning from mistakes; no lock-in to one voice provider; custom hardware |

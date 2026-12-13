@@ -58,7 +58,7 @@ We started with Twilio because Conversation Relay hands Deskline text rather tha
 - The agent can start, check and cancel tasks. The task queue is stored in SQLite and survives restarts.
 - **A real browser worker**: it reads each page as text, picks one action at a time (open, click, type, choose, scroll, back, screenshot) and reports a result. Every step is logged.
 - Worker safety: no local files or home-network addresses, never fills password or card fields, and treats page text as untrusted.
-- **Approvals**: every action has a risk level. Following links, scrolling and searching run on their own. Filling in forms, and anything that submits, buys, sends, posts, deletes or logs in, pauses the task and asks you on the dashboard, with the exact action spelled out. Waiting doesn't count against the task's time limit; no answer in 30 minutes counts as no.
+- **Approvals**: every action has a risk level. Following links, scrolling and searching run on their own. Filling in forms, and anything that submits, buys, sends, posts, deletes or logs in, pauses the task and asks you on the dashboard, with the exact action spelled out. Waiting doesn't count against the task's time limit; no answer in 10 minutes counts as no.
 - An SMS is sent when a task finishes.
 - **A live dashboard for your phone**: the agent's screen as it works, every step, the result, a stop button and a box to send new tasks. Behind a password, with screenshots taken only while someone is watching.
 - **Call from the dashboard**: a Call button talks to the agent through your browser's microphone, no phone needed (Twilio Voice JavaScript SDK).
