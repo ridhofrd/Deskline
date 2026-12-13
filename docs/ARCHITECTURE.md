@@ -10,6 +10,7 @@ Deskline is a computer-use agent that lives on a spare Linux laptop. You give it
 - Long tasks run in the background, and the agent reports back by callback or SMS.
 - A web page on the phone shows the agent's live screen, the task log and a stop button.
 - Any model provider: DeepSeek, OpenAI, Anthropic, OpenRouter or a local Ollama. The provider is set in config, not in code.
+- No lock-in to any outside service. Voice, messaging, the model and the tunnel stay at the edge, so each can be replaced without touching the core (section 6).
 - A persona, and lessons the agent learns from its own mistakes.
 - Safe enough to leave running at home for months.
 
@@ -128,7 +129,32 @@ This program can operate a computer and runs on a public phone number. Treat it 
 - **DeepSeek requirement:** when thinking is on and a request includes tools, every earlier turn's `reasoning_content` must be sent back, or the API returns a 400 error. The front desk already keeps it in the history.
 - **Cost (Flash, per million tokens):** $0.30 input / $1.20 output at peak, half that off-peak. Repeated prompt prefixes cost $0.006. Peak is 01:00–04:00 and 06:00–10:00 UTC on weekdays (08:00–11:00 and 13:00–17:00 WIB). A ten-turn call is roughly 20k input tokens, under one US cent.
 
-## 6. Build order
+## 6. Providers and how to swap them
+
+Deskline starts on Twilio because Conversation Relay hands it text rather than raw audio, so a natural, interruptible call works from day one. Twilio is still only one choice at the edge. The core (front desk, task store, worker, live feed, dashboard login) has no Twilio code; the front desk takes text in and streams text out.
+
+| Seam | Today | Interface in the code | Alternatives |
+|---|---|---|---|
+| Language model | Any OpenAI-compatible API | `LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`, `LLM_EXTRA_BODY` | DeepSeek, OpenRouter, OpenAI, Ollama, any compatible server |
+| Notifier | Twilio SMS | `Notifier` protocol (`notify.py`) | Other SMS providers, Telegram, email |
+| Worker | Playwright + Chromium | `Executor` protocol (`worker.py`) | Other browsers; a desktop-control worker |
+| HTTPS tunnel | Cloudflare Tunnel (named) | None needed: `PUBLIC_BASE_URL` | ngrok, Tailscale Funnel, a reverse proxy on a server |
+| Voice channel | Twilio Conversation Relay | **Not yet an interface**: `CallSession` reads and writes Conversation Relay messages directly | Another provider's call audio stream, a browser microphone, the pendant |
+| Call webhook and request signing | Twilio `/twiml` and `X-Twilio-Signature` | `app.py`, `security.py` | Each provider brings its own |
+| Calling from the dashboard | Twilio Voice JS SDK and access tokens | `dashboard.py`, `static/vendor/` | A WebRTC or WebSocket audio connection straight to the gateway |
+
+### The voice transport, when a second voice channel arrives
+`CallSession` already holds the logic that doesn't depend on Twilio: the PIN gate, interruptions, streaming replies and hanging up. Only its message parsing and formatting do. The planned change is a small voice transport interface between them:
+
+- **In:** call started (with caller identity), heard text, keypad digit, interrupted after the words actually heard, call ended.
+- **Out:** say text (streamed, with an end-of-turn marker), hang up with a reason.
+
+Conversation Relay becomes the first adapter. This is added when a second voice channel is built, not before, so there is never an interface with only one user.
+
+### Running voice ourselves
+Most providers, and every channel we would build ourselves, deliver raw audio rather than text. A self-hosted voice adapter then has to do what Conversation Relay does today: speech-to-text (for example Whisper), detecting when the speaker has finished, noticing interruptions, and text-to-speech (for example Piper or Kokoro), all fast enough that a reply starts in about a second. Open-source voice pipeline frameworks such as Pipecat and LiveKit Agents handle this part. The phone network itself still needs a carrier for the number (a SIP trunk, or a voice-capable LTE modem with a local SIM), but a pendant or a browser microphone needs no carrier at all.
+
+## 7. Build order
 
 | # | Milestone | Proves |
 |---|---|---|
@@ -137,4 +163,4 @@ This program can operate a computer and runs on a public phone number. Treat it 
 | 3 | **Dashboard** (built; calling awaits a real-account test): live screenshots, task log, stop button and new tasks behind a login; a Call button using the Voice JS SDK | Anyone can try it without a phone; the "watch it work" moment |
 | 4 | **Approvals and callbacks**: the worker pauses and Twilio calls you to approve; lessons memory; persona polish | Spoken progress updates; learning from mistakes |
 | 5 | **Hardening**: systemd service, usage limits, demo mode tasks, a short demo video | Runs unattended for weeks |
-| 6 | *Stretch:* pendant client through the phone app and the Twilio Voice SDK | Custom hardware |
+| 6 | *Stretch:* the voice transport interface (section 6), then the pendant as a second voice channel with self-hosted speech-to-text and voices | No lock-in to one voice provider; custom hardware |

@@ -2,9 +2,54 @@
 
 Call a phone number, tell it what you need done on your computer, hang up. Deskline does the work on its own sandboxed desktop and texts you the result.
 
-Voice runs on Twilio **Conversation Relay**, and the thinking on any OpenAI-compatible model: a paid API, a free tier or a model on your own machine.
+Outside services stay at the edge, so any of them can be replaced without touching the core. Today voice and texts run on Twilio (**Conversation Relay** and SMS), and the thinking runs on any OpenAI-compatible model: a paid API, a free tier or a model on your own machine.
 
 > **Status: early development.** Calls, security checks, the conversation, the task queue, a real browser worker and a live dashboard work. Calling from the dashboard is built and waits for its first test on a real Twilio account. Next: approvals by phone. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## How it works
+
+```mermaid
+flowchart LR
+  You((You))
+
+  subgraph Outside["Outside services, each swappable"]
+    VOICE["Voice channel<br/><i>today: Twilio Conversation Relay</i>"]
+    MSG["Notifier<br/><i>today: Twilio SMS</i>"]
+    TUN["HTTPS tunnel<br/><i>today: Cloudflare Tunnel</i>"]
+    LLM[("Language model<br/><i>any OpenAI-compatible API</i>")]
+  end
+
+  subgraph Machine["Your machine"]
+    GW["Gateway<br/>checks every request"]
+    FD["Front desk<br/>talks, replies in under a second"]
+    Q[("Task store<br/>SQLite")]
+    WK["Worker<br/>one task at a time"]
+    BR["Browser on a virtual screen<br/>Playwright + Chromium"]
+  end
+
+  You -->|speaks| VOICE -->|text in, text out| TUN
+  You -->|dashboard| TUN
+  TUN --> GW --> FD
+  FD -->|start, status, cancel| Q --> WK
+  WK -->|one action per step| BR
+  FD <--> LLM
+  WK <--> LLM
+  WK -->|result| MSG -->|text message| You
+```
+
+A call has two halves that never wait on each other. The **front desk** only talks: it agrees on the task, queues it and keeps the conversation going. The **worker** never speaks: it takes queued tasks one at a time, drives a real browser by reading each page as text and choosing one action per step, then reports the result. The dashboard watches the same task store live.
+
+The core (front desk, task store, worker, dashboard) only ever sees **text in and text out**. It doesn't know which phone company, model or tunnel sits around it:
+
+| Piece | Runs on today | Could also be | Swapping it means |
+|---|---|---|---|
+| Voice channel | Twilio Conversation Relay: Twilio does speech-to-text, the voice and turn-taking | another provider's audio stream, a browser microphone, a custom pendant, with self-hosted speech-to-text and voices | a new adapter for the call messages (see the architecture doc) |
+| Notifier | Twilio SMS | another SMS provider, Telegram, email | one small class behind the existing `Notifier` interface |
+| Language model | any OpenAI-compatible API: DeepSeek, OpenRouter, OpenAI, Ollama | any of these | three settings in `.env` |
+| Browser | Playwright with Chromium | another browser engine, or a different kind of worker | a new class behind the existing `Executor` interface |
+| HTTPS tunnel | Cloudflare Tunnel | ngrok, Tailscale Funnel, a reverse proxy on your own server | nothing in Deskline: point `PUBLIC_BASE_URL` at it |
+
+We started with Twilio because Conversation Relay hands Deskline text rather than raw audio, which makes a natural, interruptible call possible from day one. Details, the security model and the build plan are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What works now
 - Unknown numbers are rejected before the call is answered. Owners pass caller ID **and** a PIN, spoken or typed on the keypad, with the call ended after 3 wrong tries.
@@ -37,7 +82,7 @@ uv run deskline-chat                                                            
 ### Watch it work (dashboard)
 1. Set `DASHBOARD_PASSWORD` in `.env` (12+ characters).
 2. Start the server: `uv run deskline`, then open http://localhost:8000 and sign in.
-3. To open it on your phone, put the server behind an HTTPS tunnel (next section) and open that URL.
+3. To open it on your phone, put the server behind an HTTPS tunnel (next section) and open that URL. With Cloudflare, use a named tunnel: quick tunnels (`trycloudflare.com`) hold back the live updates the dashboard relies on.
 
 ### Take real calls
 1. Upgrade your Twilio account. Conversation Relay isn't available on free trials.
