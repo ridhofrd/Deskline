@@ -4,52 +4,136 @@ Call a phone number, tell it what you need done on your computer, hang up. Deskl
 
 Outside services stay at the edge, so any of them can be replaced without touching the core. Today voice and texts run on Twilio (**Conversation Relay** and SMS), and the thinking runs on any OpenAI-compatible model: a paid API, a free tier or a model on your own machine.
 
-> **Status: early development.** Calls, security checks, the conversation, the task queue, a real browser worker and a live dashboard work. Calling from the dashboard is built and waits for its first test on a real Twilio account. Next: approvals for risky actions, shared folders, a terminal app, and taking over from the agent by hand. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **Status: early development.** Calls, security checks, the conversation, the task queue, a real browser worker and a live dashboard work. Calling from the dashboard is built and waits for its first test on a real Twilio account. Approvals for risky actions work too. Next: isolating the agent's tools from Deskline's keys, push notifications, shared folders, a terminal, and taking over from the agent by hand. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## How it works
 
+### The whole system
 ```mermaid
 flowchart LR
   You((You))
 
   subgraph Outside["Outside services, each swappable"]
     VOICE["Voice channel<br/><i>today: Twilio Conversation Relay</i>"]
-    MSG["Notifier<br/><i>today: Twilio SMS</i>"]
-    TUN["HTTPS tunnel<br/><i>today: Cloudflare Tunnel</i>"]
+    NOTE["Notifiers<br/><i>today: Twilio SMS · planned: ntfy push</i>"]
+    TUN["Public tunnel<br/><i>today: Cloudflare Tunnel</i>"]
     LLM[("Language model<br/><i>any OpenAI-compatible API</i>")]
   end
 
-  subgraph Machine["Your machine"]
-    GW["Gateway<br/>checks every request"]
-    FD["Front desk<br/>talks, replies in under a second"]
-    Q[("Task store<br/>SQLite")]
-    WK["Worker<br/>one task at a time"]
-    BR["Browser on a virtual screen<br/>Playwright + Chromium"]
+  subgraph Machine["Your computer"]
+    subgraph Brain["Brain: holds the keys"]
+      GW["Gateway<br/>checks every request"]
+      FD["Front desk<br/>talks, replies in under a second"]
+      Q[("Task store<br/>SQLite")]
+      WK["Worker<br/>decides one action at a time"]
+      AP{"Approval rules"}
+    end
+    subgraph Hands["Hands: no secrets"]
+      BR["Browser on a virtual screen"]
+      FS["Shared folders"]:::planned
+      TM["Terminal"]:::planned
+    end
   end
 
-  You -->|speaks| VOICE -->|text in, text out| TUN
-  You -->|dashboard| TUN
-  TUN --> GW --> FD
-  FD -->|start, status, cancel| Q --> WK
-  WK -->|one action per step| BR
+  You -->|speaks| VOICE -->|text in, text out| TUN --> GW
+  You -->|dashboard over your private network| GW
+  GW --> FD -->|start, status, cancel| Q --> WK
   FD <--> LLM
   WK <--> LLM
-  WK -->|result| MSG -->|text message| You
+  WK --> AP -->|allowed actions| BR & FS & TM
+  AP -.->|"needs your OK"| NOTE
+  WK -->|result| NOTE -->|message| You
+
+  classDef planned stroke-dasharray: 5 5
+```
+Dashed boxes are planned (see the [build plan](docs/ARCHITECTURE.md#9-build-order)).
+
+A call has two halves that never wait on each other. The **front desk** only talks: it agrees on the task, queues it and keeps the conversation going. The **worker** never speaks: it takes queued tasks one at a time, reads the screen as text, asks the model for exactly one action, checks the action against the approval rules, carries it out and repeats. The dashboard watches the same task store live.
+
+### One task, from call to result
+```mermaid
+sequenceDiagram
+  actor You
+  participant T as Twilio
+  participant FD as Front desk
+  participant WK as Worker
+  participant B as Browser
+  participant D as Dashboard
+
+  You->>T: call the number
+  T->>FD: signed request, caller ID and PIN checked
+  You->>FD: "Find a kettle under $15 and order it"
+  FD-->>You: "On it. I'll ask before I buy anything."
+  FD->>WK: queue the task
+  loop one action per step
+    WK->>B: read the page as text
+    WK->>B: search, open, click
+  end
+  WK->>D: "Click 'Place order' on shop.example?"
+  D-->>You: notice on your phone
+  You->>D: Approve
+  WK->>B: click "Place order"
+  WK-->>You: text message with the result
 ```
 
-A call has two halves that never wait on each other. The **front desk** only talks: it agrees on the task, queues it and keeps the conversation going. The **worker** never speaks: it takes queued tasks one at a time, drives a real browser by reading each page as text and choosing one action per step, then reports the result. The dashboard watches the same task store live.
+### What needs your OK
+```mermaid
+flowchart TD
+  A["The model picks an action"] --> C{"How risky?"}
+  C -->|"Read: open a page, follow a link, scroll, search"| RUN["Runs on its own"]
+  C -->|"Change: fill in a form field"| ASK
+  C -->|"Send: submit, buy, send, post, delete, log in"| ASK
+  C -->|"Password or card field"| NO["Always refused"]
+  ASK["Task pauses, you get a notice"] --> Y{"Your answer"}
+  Y -->|Approve| RUN
+  Y -->|"Decline, or no answer in 10 min"| SKIP["Not done; the model is told to find another way or stop"]
+```
+Once a task has read your private files, even opening a web page needs your OK, so a malicious page can't carry your data out.
 
-The core (front desk, task store, worker, dashboard) only ever sees **text in and text out**. It doesn't know which phone company, model or tunnel sits around it:
+### What the internet can reach
+```mermaid
+flowchart LR
+  Internet((Internet)) -->|"/twiml and /relay only"| CF["Cloudflare Tunnel"]
+  Internet -.->|"anything else: 404"| CF
+  CF --> GW["Deskline gateway<br/>127.0.0.1:8000"]
+  Phone(("Your phone<br/>on Tailscale")) -->|"dashboard"| TS["Tailscale Serve<br/>your devices only"] --> GW
+  GW --> SIG{"Twilio signature,<br/>caller ID, PIN"}
+  GW --> PW{"Dashboard password,<br/>signed cookie"}
+```
+Only Twilio needs to reach Deskline from the internet, so only its two paths are public, and both reject anything without Twilio's signature. The dashboard, with its live screen and stop button, is on your private network only.
+
+### Brain and hands: where prompt injection lands
+```mermaid
+flowchart LR
+  subgraph B["Brain · user deskline"]
+    K[".env: keys, PIN, password"]
+    DB[("Task history")]
+    L["Model calls and approval rules"]
+  end
+  subgraph H["Hands · user deskline-agent"]
+    BR["Browser"]
+    FS["Shared folders only"]
+    TM["Terminal"]
+  end
+  L -->|"one action at a time<br/>(private local socket)"| H
+  H -->|"text and screenshots,<br/>treated as untrusted"| L
+  H -.-x|"no access"| K
+  H -.-x|"no access"| DB
+```
+Web pages, files and command output are where an attack would come from, so the tools that touch them run as a separate user with no keys, no task history and only the folders you share. *Planned for the next milestone; during development both halves run as one process.*
+
+### No lock-in
+The core only ever sees **text in and text out**. It doesn't know which phone company, model or tunnel sits around it:
 
 | Piece | Runs on today | Could also be | Swapping it means |
 |---|---|---|---|
 | Voice channel | Twilio Conversation Relay: Twilio does speech-to-text, the voice and turn-taking | another provider's audio stream, a browser microphone, a custom pendant, with self-hosted speech-to-text and voices | a new adapter for the call messages (see the architecture doc) |
-| Notifier | Twilio SMS | another SMS provider, Telegram, email | one small class behind the existing `Notifier` interface |
+| Notifier | Twilio SMS | ntfy push (planned), another SMS provider, Telegram, email | one small class behind the existing `Notifier` interface |
 | Language model | any OpenAI-compatible API: DeepSeek, OpenRouter, OpenAI, Ollama | any of these | three settings in `.env` |
 | Browser | Playwright with Chromium | another browser engine, or a different kind of worker | a new class behind the existing `Executor` interface |
-| HTTPS tunnel | Cloudflare Tunnel | ngrok, Tailscale Funnel, a reverse proxy on your own server | nothing in Deskline: point `PUBLIC_BASE_URL` at it |
+| Public tunnel | Cloudflare Tunnel | ngrok, Tailscale Funnel, a reverse proxy on your own server | nothing in Deskline: point `PUBLIC_BASE_URL` at it |
 
-We started with Twilio because Conversation Relay hands Deskline text rather than raw audio, which makes a natural, interruptible call possible from day one. Details, the security model and the build plan are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+We started with Twilio because Conversation Relay hands Deskline text rather than raw audio, which makes a natural, interruptible call possible from day one. The full design, the security model and the build plan are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## What works now
 - Unknown numbers are rejected before the call is answered. Owners pass caller ID **and** a PIN, spoken or typed on the keypad, with the call ended after 3 wrong tries.
@@ -88,7 +172,7 @@ uv run deskline-chat                                                            
 ### Take real calls
 1. Upgrade your Twilio account. Conversation Relay isn't available on free trials.
 2. Start the server: `uv run deskline` (it listens on `127.0.0.1:8000`).
-3. Expose it over HTTPS, e.g. `ngrok http 8000`, and put that URL in `PUBLIC_BASE_URL`.
+3. Expose it over HTTPS (Cloudflare Tunnel, ngrok, …) and put that URL in `PUBLIC_BASE_URL`. See *What the internet can reach* above for which paths to make public.
 4. In the Twilio Console, set your number's **A call comes in** webhook to `POST https://<your-url>/twiml`.
 5. Call the number from a phone listed in `OWNER_NUMBERS`.
 
@@ -101,7 +185,7 @@ Needs the Twilio setup above, plus:
 Calls from the dashboard count as the owner and skip the PIN, because you already signed in with the dashboard password.
 
 ### Run it on the laptop (CachyOS / Arch)
-`sudo bash deploy/install.sh` sets Deskline up as a system service: a locked-down `deskline` user with its own home, a virtual screen (Xvfb) for the browser, and systemd sandboxing. Read the script first; it hasn't been run on CachyOS yet.
+`deploy/install.sh` sets Deskline up as system services with a virtual screen (Xvfb) and systemd sandboxing. It's being reworked for the two-user brain and hands design and hasn't been run on CachyOS yet; read it before running it with sudo.
 
 ## Development
 ```bash

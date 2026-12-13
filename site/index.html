@@ -91,6 +91,45 @@ header.top nav a:hover,header.top nav a:focus-visible{background:#1a3470;outline
 .ms.now span.t{background:var(--acc);color:#fff}
 .ms p{margin:2px 0 0;color:var(--soft);font-size:15.5px}
 
+.diagram{background:#0e275e;border-radius:18px;padding:clamp(8px,2vw,22px);margin-top:28px;overflow-x:auto}
+.diagram svg{display:block;width:100%;min-width:760px;height:auto}
+.diagram svg.tall{display:none;min-width:0;max-width:420px;margin:0 auto}
+@media(max-width:700px){.diagram svg.wide{display:none}.diagram svg.tall{display:block}}
+.dlegend{display:flex;flex-wrap:wrap;gap:8px 22px;font-size:14.5px;color:#cfd6ea;margin-top:14px}
+.dlegend span{display:inline-flex;align-items:center;gap:8px}
+.dlegend i{display:inline-block;width:28px;height:0;border-top:3px solid #9fb2e2}
+.dlegend i.dash{border-top-style:dashed}
+.dlegend i.hot{border-color:#e0115f}
+.points{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));margin-top:30px}
+.points h3{color:#fff;font-size:19px}
+.points p{font-size:16px}
+.lanes{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
+.lane{border-radius:14px;background:var(--panel);padding:18px;border-top:6px solid var(--c)}
+.lane b{font-family:"Red Hat Display";font-size:20px;display:block}
+.lane .what{font-weight:700;color:var(--c2);font-size:15px;margin:2px 0 8px}
+.lane ul{margin:0;padding-left:18px;color:var(--soft);font-size:15.5px}
+.lane.read{--c:#2e9d6a;--c2:light-dark(#1f7a50,#6fd8a5)}
+.lane.change{--c:#e8a317;--c2:light-dark(#9a6a00,#f5c45a)}
+.lane.send{--c:#e0115f;--c2:var(--acc2)}
+.lane.never{--c:#5d6680;--c2:var(--soft)}
+.ok-split{display:grid;gap:clamp(20px,4vw,48px);grid-template-columns:minmax(0,1fr);align-items:start;margin-top:28px}
+@media(min-width:980px){.ok-split{grid-template-columns:minmax(0,3fr) minmax(0,2fr)}}
+.mock{background:#0e1014;border-radius:28px;padding:18px;border:8px solid #22283a;max-width:380px;margin:0 auto;color:#e9ecf2;font:15px/1.45 system-ui,sans-serif}
+.mock .bar{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}
+.mock .bar b{font-size:18px}
+.mock .pill{font-size:12.5px;font-weight:650;padding:3px 10px;border-radius:999px;background:#3b3220;color:#f2b33d}
+.mock .card{background:#161a21;border-radius:14px;padding:14px}
+.mock .meta{color:#98a2b3;font-size:13px;margin:0 0 4px}
+.mock h4{margin:0 0 10px;font-size:16px}
+.mock .ask{border:1px solid #8a6a2a;background:#2a2417;border-radius:12px;padding:12px}
+.mock .ask p{margin:0 0 10px;color:#e9ecf2}
+.mock .ask .r{color:#f2b33d;font-weight:650;font-size:13px;margin-bottom:6px}
+.mock .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.mock .btns span{display:block;text-align:center;padding:11px;border-radius:10px;font-weight:650}
+.mock .ap{background:#6c8cff;color:#0b0d12}.mock .de{background:#262c37}
+.mock ol{list-style:none;margin:12px 0 0;padding:0;font-size:13.5px;color:#c9cfdb}
+.mock li{display:flex;gap:10px;padding:6px 0;border-top:1px solid #262c37}
+.mock li time{color:#98a2b3;flex:none}
 footer{background:#050f2e;color:#b9c3de;padding:32px max(5vw,16px);font-size:15px}
 footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
 footer a{color:#dfe5f5}
@@ -106,7 +145,7 @@ footer a{color:#dfe5f5}
    Deskline
   </a>
   <nav aria-label="Main">
-   <a href="#how">How it works</a><a href="#features">Features</a><a href="#security">Security</a><a href="#start">Get started</a>
+   <a href="#how">How it works</a><a href="#inside">Inside</a><a href="#approvals">Approvals</a><a href="#security">Security</a><a href="#start">Get started</a>
    <a href="https://github.com/ridhofrd/Deskline">GitHub</a>
   </nav>
  </div>
@@ -215,15 +254,238 @@ footer a{color:#dfe5f5}
  </div>
 </section>
 
+<section class="band dark" id="inside">
+ <div class="wrap">
+  <h2>Inside Deskline</h2>
+  <p>Two doors in, and a wall in the middle. The brain thinks and holds the keys; the hands touch the web, your files and the terminal, and hold nothing worth stealing.</p>
+  <figure class="diagram" style="margin-bottom:0">
+   <svg class="wide" viewBox="0 0 1200 660" role="img" aria-label="Deskline's architecture. Your phone calls Twilio, which reaches Deskline through a public tunnel that only forwards two paths. Your phone also reaches the dashboard over a private network. Inside your computer, the brain (gateway, front desk, task store, worker and approval rules, plus the keys and task history) sends one action at a time to the hands (browser, shared folders, terminal), which return untrusted results. Risky actions send you a notice to approve. The brain talks to any OpenAI-compatible language model.">
+    <defs>
+     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9fb2e2"/></marker>
+     <marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0115f"/></marker>
+     <linearGradient id="tw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e44d7d"/><stop offset="1" stop-color="#b8104f"/></linearGradient>
+     <linearGradient id="cf" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f7a541"/><stop offset="1" stop-color="#f48120"/></linearGradient>
+    </defs>
+    <style>
+     text{font-family:"Red Hat Text",sans-serif;fill:#e8ecf7;font-size:15px}
+     .t{font-family:"Red Hat Display",sans-serif;font-weight:700;font-size:17px;fill:#fff}
+     .tk{font-family:"Red Hat Display",sans-serif;font-weight:700;font-size:16px;fill:#0b1f4b}
+     .s{font-size:13px;fill:#b9c3de}
+     .sk{font-size:13px;fill:#3a4670}
+     .ln{fill:none;stroke:#9fb2e2;stroke-width:2.2}
+     .hot{fill:none;stroke:#e0115f;stroke-width:2.6}
+     .lb{font-size:13px;fill:#cfd8f2}
+    </style>
+
+    <!-- model -->
+    <rect x="610" y="20" width="230" height="48" rx="24" fill="#2a4689" stroke="#7d95d6" stroke-width="2"/>
+    <text x="725" y="42" text-anchor="middle" class="t" style="font-size:15px">Language model</text>
+    <text x="725" y="59" text-anchor="middle" class="s">any OpenAI-compatible API</text>
+    <path class="ln" d="M725 140V72" marker-end="url(#a)" marker-start="url(#a)"/>
+    <text x="735" y="112" class="lb">model calls</text>
+
+    <!-- computer -->
+    <rect x="560" y="100" width="620" height="540" rx="22" fill="#16306b" stroke="#3b5aa5" stroke-width="2"/>
+    <text x="1160" y="128" text-anchor="end" class="s">Your computer</text>
+
+    <!-- brain -->
+    <rect x="585" y="140" width="275" height="480" rx="16" fill="#0b1f4b" stroke="#7d95d6" stroke-width="2"/>
+    <text x="605" y="168" class="t">Brain</text><text x="660" y="168" class="s">deskline · holds the keys</text>
+    <rect x="605" y="182" width="235" height="46" rx="10" fill="#e8ecf7"/><text x="622" y="203" class="tk">Gateway</text><text x="622" y="220" class="sk">checks every request</text>
+    <rect x="605" y="240" width="235" height="46" rx="10" fill="#e8ecf7"/><text x="622" y="261" class="tk">Front desk</text><text x="622" y="278" class="sk">talks, replies in under a second</text>
+    <path d="M622 304v30c0 7 22 12 50 12s50-5 50-12v-30" fill="#c9d1e6"/><ellipse cx="672" cy="304" rx="50" ry="11" fill="#e8ecf7"/>
+    <text x="740" y="320" class="t" style="font-size:15px">Task store</text><text x="740" y="337" class="s">queue, steps, history</text>
+    <rect x="605" y="362" width="235" height="46" rx="10" fill="#e8ecf7"/><text x="622" y="383" class="tk">Worker</text><text x="622" y="400" class="sk">picks one action at a time</text>
+    <rect x="605" y="420" width="235" height="56" rx="10" fill="#fff" stroke="#e0115f" stroke-width="3"/><text x="622" y="443" class="tk">Approval rules</text><text x="622" y="462" class="sk">read · change · send</text>
+    <rect x="605" y="492" width="235" height="108" rx="10" fill="#132d6b" stroke="#3b5aa5"/>
+    <g transform="translate(626 520)"><circle r="11" fill="none" stroke="#f7a541" stroke-width="4"/><path d="M8 6l22 22M22 20l6-6M27 25l5-5" stroke="#f7a541" stroke-width="4" stroke-linecap="round"/></g>
+    <text x="672" y="522" class="t" style="font-size:15px">Keys and history</text>
+    <text x="672" y="542" class="s">.env, PIN, password</text>
+    <text x="672" y="560" class="s">task database</text>
+    <text x="672" y="578" class="s">never reach the hands</text>
+
+    <!-- wall -->
+    <path d="M868 150V610" stroke="#e0115f" stroke-width="3" stroke-dasharray="2 7" stroke-linecap="round"/>
+    <path class="ln" d="M842 440H912" marker-end="url(#a)"/>
+    <text transform="translate(886 424) rotate(-90)" class="lb" style="font-size:12.5px">one action at a time</text>
+    <path class="ln" d="M912 462H844" marker-end="url(#a)"/>
+    <text transform="translate(886 590) rotate(-90)" class="lb" style="font-size:12.5px">untrusted results</text>
+
+    <!-- hands -->
+    <rect x="896" y="140" width="262" height="480" rx="16" fill="#0b1f4b" stroke="#7d95d6" stroke-width="2" stroke-dasharray="9 7"/>
+    <text x="916" y="168" class="t">Hands</text><text x="976" y="168" class="s">deskline-agent · no keys</text>
+    <rect x="916" y="188" width="222" height="140" rx="10" fill="#f3f5fb"/>
+    <rect x="916" y="188" width="222" height="24" rx="10" fill="#c9d1e6"/><rect x="916" y="200" width="222" height="12" fill="#c9d1e6"/>
+    <circle cx="931" cy="200" r="4.5" fill="#e0115f"/><circle cx="945" cy="200" r="4.5" fill="#f7a541"/><circle cx="959" cy="200" r="4.5" fill="#57c785"/>
+    <rect x="932" y="226" width="90" height="10" rx="5" fill="#0b1f4b"/><rect x="932" y="246" width="180" height="8" rx="4" fill="#9aa6c6"/><rect x="932" y="262" width="150" height="8" rx="4" fill="#9aa6c6"/>
+    <text x="932" y="300" class="tk">Browser</text><text x="932" y="318" class="sk">on a virtual screen</text>
+    <rect x="916" y="344" width="222" height="120" rx="10" fill="none" stroke="#9fb2e2" stroke-width="2" stroke-dasharray="7 6"/>
+    <path d="M936 372h26l8 9h38v44h-72z" fill="#f7a541"/><path d="M936 386h72v39h-72z" fill="#f9c06e"/>
+    <text x="1024" y="390" class="t" style="font-size:15px">Shared</text><text x="1024" y="408" class="t" style="font-size:15px">folders</text>
+    <text x="1024" y="428" class="s">only what</text><text x="1024" y="444" class="s">you share</text>
+    <rect x="916" y="480" width="222" height="120" rx="10" fill="none" stroke="#9fb2e2" stroke-width="2" stroke-dasharray="7 6"/>
+    <rect x="936" y="500" width="76" height="60" rx="8" fill="#050f2e" stroke="#3b5aa5"/>
+    <text x="946" y="530" style="font-family:'Red Hat Mono',monospace;font-size:16px;fill:#6fd8a5">&gt;_</text>
+    <text x="1024" y="524" class="t" style="font-size:15px">Terminal</text><text x="1024" y="544" class="s">you can take</text><text x="1024" y="560" class="s">over any time</text>
+
+    <!-- outside: phone -->
+    <rect x="40" y="250" width="100" height="190" rx="20" fill="#e8ecf7"/>
+    <rect x="49" y="266" width="82" height="158" rx="10" fill="#1b3a82"/>
+    <circle cx="90" cy="310" r="20" fill="#e0115f"/>
+    <path d="M82 302c2-2 5-1 5 1l1 4c1 2 0 3-1 4l-1 1c1 4 5 7 8 8l1-1c1-1 2-2 4-1l4 1c2 1 3 3 1 5-3 2-7 3-10 1-6-3-10-8-13-13-1-4-1-7 1-10z" fill="#fff"/>
+    <rect x="60" y="345" width="60" height="58" rx="8" fill="#2a2417" stroke="#f2b33d"/>
+    <text x="90" y="372" text-anchor="middle" style="font-size:11px;fill:#f2b33d;font-weight:700">Needs</text>
+    <text x="90" y="387" text-anchor="middle" style="font-size:11px;fill:#f2b33d;font-weight:700">your OK</text>
+    <text x="90" y="236" text-anchor="middle" class="t">You</text>
+
+    <!-- twilio -->
+    <path d="M212 200c-20 0-30-17-20-32 5-9 15-11 23-8 5-18 25-28 43-21 8-12 28-15 41-5 15-5 32 3 35 18 18 2 27 22 17 35-5 8-13 12-22 12z" fill="url(#tw)"/>
+    <text x="270" y="172" text-anchor="middle" class="t">Twilio</text>
+    <text x="270" y="190" text-anchor="middle" class="s" style="fill:#ffe3ee">speech ⇄ text</text>
+    <path class="ln" d="M140 292C160 230 175 205 196 192" marker-end="url(#a)"/>
+    <text x="116" y="218" class="lb">a call</text>
+
+    <!-- public tunnel -->
+    <rect x="380" y="176" width="150" height="62" rx="31" fill="url(#cf)"/>
+    <text x="455" y="202" text-anchor="middle" class="tk" style="fill:#2b1300">Public tunnel</text>
+    <text x="455" y="222" text-anchor="middle" class="sk" style="fill:#4a2200">/twiml, /relay only</text>
+    <path class="ln" d="M354 190C366 192 370 198 378 202" marker-end="url(#a)"/>
+    <path class="ln" d="M530 205H603" marker-end="url(#a)"/>
+    <text x="392" y="262" class="lb">everything else: 404</text>
+
+    <!-- private network -->
+    <rect x="380" y="420" width="150" height="62" rx="31" fill="#2e9d6a"/>
+    <text x="455" y="446" text-anchor="middle" class="tk" style="fill:#062a19">Private network</text>
+    <text x="455" y="466" text-anchor="middle" class="sk" style="fill:#0b3d25">your devices only</text>
+    <path class="ln" d="M140 400C220 430 300 450 378 451" marker-end="url(#a)"/>
+    <text x="196" y="470" class="lb">dashboard</text>
+    <path class="ln" d="M530 446C570 440 580 240 603 222" marker-end="url(#a)"/>
+
+    <!-- approval notice -->
+    <path class="hot" d="M605 452C560 600 240 640 112 444" marker-end="url(#ar)"/>
+    <text x="300" y="618" style="font-size:14px;fill:#ff8fb8;font-weight:700">needs your OK, results</text>
+   </svg>
+   <svg class="tall" viewBox="0 0 360 728" role="img" aria-label="Deskline's architecture, top to bottom. Your phone calls Twilio, which reaches Deskline through a public tunnel that only forwards two paths; the dashboard is reached over a private network. The brain (gateway, front desk, task store, worker, approval rules, keys and history) talks to any OpenAI-compatible language model and sends one action at a time to the hands (browser, shared folders, terminal), which return untrusted results. Risky actions send a notice to your phone.">
+    <defs>
+     <marker id="pa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#9fb2e2"/></marker>
+     <marker id="par" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#e0115f"/></marker>
+     <linearGradient id="ptw" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#e44d7d"/><stop offset="1" stop-color="#b8104f"/></linearGradient>
+     <linearGradient id="pcf" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#f7a541"/><stop offset="1" stop-color="#f48120"/></linearGradient>
+    </defs>
+    <style>
+     text{font-family:"Red Hat Text",sans-serif;fill:#e8ecf7;font-size:12px}
+     .t{font-family:"Red Hat Display",sans-serif;font-weight:700;font-size:14px;fill:#fff}
+     .tk{font-family:"Red Hat Display",sans-serif;font-weight:700;font-size:14px;fill:#0b1f4b}
+     .s{font-size:11px;fill:#b9c3de}
+     .sk{font-size:11px;fill:#3a4670}
+     .ln{fill:none;stroke:#9fb2e2;stroke-width:2}
+     .lb{font-size:11px;fill:#cfd8f2}
+    </style>
+    <!-- you and the model -->
+    <rect x="24" y="12" width="126" height="48" rx="24" fill="#1e3a7a" stroke="#7d95d6" stroke-width="2"/>
+    <circle cx="50" cy="36" r="13" fill="#e0115f"/><path d="M45 30c0 7 4 11 11 12l2-3-3-2-2 1c-2-1-4-3-5-5l1-2-2-3z" fill="#fff"/>
+    <text x="72" y="41" class="t" style="font-size:15px">You</text>
+    <rect x="186" y="12" width="158" height="48" rx="24" fill="#2a4689" stroke="#7d95d6" stroke-width="2"/>
+    <text x="265" y="33" text-anchor="middle" class="t" style="font-size:13.5px">Language model</text>
+    <text x="265" y="50" text-anchor="middle" class="s">any OpenAI-compatible</text>
+    <!-- the two doors -->
+    <path class="ln" d="M87 62V94" marker-end="url(#pa)"/><text x="97" y="83" class="lb">a call</text>
+    <path class="ln" d="M138 62L200 95" marker-end="url(#pa)"/><text x="206" y="84" class="lb">dashboard</text>
+    <rect x="24" y="98" width="126" height="46" rx="23" fill="url(#ptw)"/>
+    <text x="87" y="118" text-anchor="middle" class="t">Twilio</text><text x="87" y="134" text-anchor="middle" class="s" style="fill:#fde3ec">speech ⇄ text</text>
+    <path class="ln" d="M87 146V172" marker-end="url(#pa)"/>
+    <rect x="24" y="176" width="126" height="46" rx="23" fill="url(#pcf)"/>
+    <text x="87" y="196" text-anchor="middle" class="tk">Public tunnel</text><text x="87" y="212" text-anchor="middle" class="sk" style="fill:#4a2a00">/twiml, /relay only</text>
+    <rect x="196" y="98" width="122" height="46" rx="23" fill="#2f9e64"/>
+    <text x="257" y="118" text-anchor="middle" class="tk" style="font-size:13.5px">Private network</text><text x="257" y="134" text-anchor="middle" class="sk" style="fill:#0c3a22">your devices only</text>
+    <!-- computer -->
+    <rect x="4" y="236" width="352" height="488" rx="16" fill="#16306b" stroke="#3b5aa5" stroke-width="2"/>
+    <text x="344" y="716" text-anchor="end" class="s">Your computer</text>
+    <!-- brain -->
+    <rect x="16" y="250" width="328" height="206" rx="14" fill="#0b1f4b" stroke="#7d95d6" stroke-width="2"/>
+    <path class="ln" d="M87 224V248" marker-end="url(#pa)"/>
+    <path class="ln" d="M257 146V248" marker-end="url(#pa)"/>
+    <path class="ln" d="M336 250V64" marker-end="url(#pa)" marker-start="url(#pa)"/>
+    <text x="30" y="276" class="t" style="font-size:15px">Brain</text><text x="80" y="276" class="s">deskline · holds the keys</text>
+    <rect x="30" y="290" width="146" height="44" rx="9" fill="#e8ecf7"/><text x="42" y="309" class="tk">Gateway</text><text x="42" y="325" class="sk">checks every request</text>
+    <rect x="184" y="290" width="146" height="44" rx="9" fill="#e8ecf7"/><text x="196" y="309" class="tk">Front desk</text><text x="196" y="325" class="sk">talks, replies at once</text>
+    <rect x="30" y="344" width="146" height="44" rx="9" fill="#e8ecf7"/><text x="42" y="363" class="tk">Task store</text><text x="42" y="379" class="sk">queue, steps, history</text>
+    <rect x="184" y="344" width="146" height="44" rx="9" fill="#e8ecf7"/><text x="196" y="363" class="tk">Worker</text><text x="196" y="379" class="sk">one action at a time</text>
+    <rect x="30" y="398" width="146" height="44" rx="9" fill="#fff" stroke="#e0115f" stroke-width="2.5"/><text x="42" y="417" class="tk">Approval rules</text><text x="42" y="433" class="sk">read · change · send</text>
+    <rect x="184" y="398" width="146" height="44" rx="9" fill="#132d6b" stroke="#3b5aa5"/><text x="196" y="417" class="t">Keys and history</text><text x="196" y="433" class="s">never reach the hands</text>
+    <!-- notices back to the phone -->
+    <path d="M30 420H10V36H20" fill="none" stroke="#e0115f" stroke-width="2.2" marker-end="url(#par)"/>
+    <!-- the wall -->
+    <path d="M16 492H344" stroke="#e0115f" stroke-width="2" stroke-dasharray="4 5"/>
+    <path class="ln" d="M120 460V528" marker-end="url(#pa)"/><text x="128" y="483" class="lb">one action at a time</text>
+    <path class="ln" d="M240 528V460" marker-end="url(#pa)"/><text x="248" y="514" class="lb">untrusted results</text>
+    <!-- hands -->
+    <rect x="16" y="534" width="328" height="164" rx="14" fill="none" stroke="#9fb2e2" stroke-width="2" stroke-dasharray="7 6"/>
+    <text x="30" y="560" class="t" style="font-size:15px">Hands</text><text x="84" y="560" class="s">deskline-agent · no keys</text>
+    <rect x="30" y="572" width="96" height="112" rx="9" fill="#e8ecf7"/>
+    <rect x="30" y="572" width="96" height="18" rx="9" fill="#c9d1e6"/>
+    <circle cx="42" cy="581" r="3" fill="#e0115f"/><circle cx="52" cy="581" r="3" fill="#f7a541"/><circle cx="62" cy="581" r="3" fill="#2f9e64"/>
+    <rect x="40" y="602" width="52" height="5" rx="2.5" fill="#0b1f4b"/><rect x="40" y="614" width="74" height="4" rx="2" fill="#9fb2e2"/><rect x="40" y="624" width="60" height="4" rx="2" fill="#9fb2e2"/>
+    <text x="40" y="656" class="tk" style="font-size:13px">Browser</text><text x="40" y="672" class="sk" style="font-size:10.5px">virtual screen</text>
+    <rect x="132" y="572" width="96" height="112" rx="9" fill="#0b1f4b" stroke="#9fb2e2" stroke-dasharray="5 4"/>
+    <path d="M144 600h16l5 6h25v28h-46z" fill="#f9c06b"/>
+    <text x="142" y="652" class="t" style="font-size:13px">Shared</text><text x="142" y="666" class="t" style="font-size:13px">folders</text><text x="142" y="679" class="s" style="font-size:10.5px">you choose</text>
+    <rect x="234" y="572" width="96" height="112" rx="9" fill="#0b1f4b" stroke="#9fb2e2" stroke-dasharray="5 4"/>
+    <rect x="244" y="596" width="50" height="38" rx="5" fill="#050f2e" stroke="#3b5aa5"/><text x="250" y="619" style="font-size:12px;fill:#5fd38d;font-family:monospace">&gt;_</text>
+    <text x="244" y="656" class="t" style="font-size:13px">Terminal</text><text x="244" y="672" class="s" style="font-size:10.5px">you can step in</text>
+   </svg>
+  </figure>
+  <div class="dlegend"><span><i></i>built and running</span><span><i class="dash"></i>planned for the hackathon</span><span><i class="hot"></i>notices to your phone</span></div>
+  <div class="points">
+   <div><h3>Two doors, both checked</h3><p>Only Twilio's two paths are public, and both reject anything without Twilio's signature. The dashboard lives on your private network, behind a password.</p></div>
+   <div><h3>A wall between thinking and doing</h3><p>Web pages, files and command output are where attacks come from. The tools that touch them run as a separate user with no keys, no history and only the folders you share.</p></div>
+   <div><h3>Any model, any provider</h3><p>The core sees text in and text out. Swap the model, the phone company or the tunnel without touching the rest.</p></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="approvals">
+ <div class="wrap">
+  <h2>Nothing risky happens without your OK</h2>
+  <p>Every action the agent picks has a risk level. Reading runs on its own; anything that changes or sends pauses the task and asks you, with the exact action spelled out.</p>
+  <div class="ok-split">
+   <div class="lanes">
+    <div class="lane read"><b>Read</b><div class="what">Runs on its own</div><ul><li>Open a page, follow a link</li><li>Scroll, search, take a screenshot</li><li>List and read shared files</li></ul></div>
+    <div class="lane change"><b>Change</b><div class="what">Asks you first</div><ul><li>Fill in a form field</li><li>Move or rename a file</li></ul></div>
+    <div class="lane send"><b>Send</b><div class="what">Always asks you</div><ul><li>Submit, buy, book, pay</li><li>Send, post, delete, log in</li><li>Run a terminal command</li></ul></div>
+    <div class="lane never"><b>Never</b><div class="what">Refused outright</div><ul><li>Type into password or card fields</li><li>Reach your home network</li></ul></div>
+    <p style="grid-column:1/-1;font-size:15.5px;color:var(--soft);margin:6px 0 0">Once a task has read your private files, even opening a web page asks first, so a malicious page can't carry your data out. Waiting for you doesn't use up the task's time limit, and no answer in 10 minutes counts as no.</p>
+   </div>
+   <div>
+    <div class="mock" aria-label="The approval card on the dashboard, as it looks on a phone">
+     <div class="bar"><b>Deskline</b><span class="pill">Needs your OK · task 7</span></div>
+     <div class="card">
+      <p class="meta">Task 7 · Needs your OK · 6 steps</p>
+      <h4>Order the cheapest kettle on shop.example</h4>
+      <div class="ask">
+       <div class="r">Sends or commits to something · needs your OK</div>
+       <p>Click "Place order" on shop.example</p>
+       <div class="btns"><span class="ap">Approve</span><span class="de">Decline</span></div>
+      </div>
+      <ol><li><time>10:08</time>Asked for approval: Click "Place order"</li><li><time>10:07</time>Chose "Glass kettle, $9"</li></ol>
+     </div>
+    </div>
+    <p class="note" style="text-align:center;color:var(--soft)">The dashboard's approval card. Sample task.</p>
+   </div>
+  </div>
+ </div>
+</section>
+
 <section class="band" id="features" style="background:var(--panel)">
  <div class="wrap split">
   <div>
    <h2>What works today</h2>
-   <p>Deskline is in early development. These parts are built and tested; approvals by phone come next.</p>
+   <p>Deskline is in early development. These parts are built and tested on a real laptop.</p>
   </div>
   <ul class="feats">
    <li><b>Phone calls with a PIN</b><span>Unknown numbers are rejected before the call is answered. Owners need caller ID and a PIN.</span></li>
    <li><b>A real browser worker</b><span>Open, click, type, choose, scroll, go back, take a screenshot, with every step logged.</span></li>
+   <li><b>Approvals</b><span>Risky actions pause the task and wait for your OK on the dashboard.</span></li>
    <li><b>A live dashboard</b><span>The agent's screen as it works, each step, a stop button and a box for new tasks.</span></li>
    <li><b>Call from the browser</b><span>Talk to it from the dashboard with your microphone, no phone needed.</span></li>
    <li><b>Text chat mode</b><span>Try tasks and shape the persona by typing, without paying for calls.</span></li>
@@ -266,8 +528,11 @@ footer a{color:#dfe5f5}
    <div class="ms done"><div><b>Calls, PIN and task queue</b><p>The voice experience and the security gate</p></div><span class="t">Built</span></div>
    <div class="ms done"><div><b>A real browser worker</b><p>Sandboxed browser, action log, safety rules</p></div><span class="t">Built</span></div>
    <div class="ms done"><div><b>Live dashboard</b><p>Watch, stop and start tasks from your phone</p></div><span class="t">Built</span></div>
-   <div class="ms now"><div><b>Approvals and callbacks</b><p>It pauses and asks you before anything risky</p></div><span class="t">Next</span></div>
-   <div class="ms"><div><b>Hardening</b><p>Runs unattended for weeks, with usage limits</p></div><span class="t">Planned</span></div>
+   <div class="ms done"><div><b>Approvals</b><p>It pauses and asks you before anything risky</p></div><span class="t">Built</span></div>
+   <div class="ms now"><div><b>Brain and hands</b><p>Tools run as a separate user with no keys; push notices to your phone</p></div><span class="t">Next</span></div>
+   <div class="ms"><div><b>Shared folders and a terminal</b><p>Real work on files you choose, and commands you approve</p></div><span class="t">Planned</span></div>
+   <div class="ms"><div><b>Take over by hand</b><p>Step in on the terminal or screen, and log in yourself so it never sees a password</p></div><span class="t">Planned</span></div>
+   <div class="ms"><div><b>Approvals by phone and hardening</b><p>Answer on a call, plug in more tools, run unattended</p></div><span class="t">Planned</span></div>
   </div>
  </div>
 </section>

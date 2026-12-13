@@ -232,11 +232,26 @@ The agent never types passwords: the owner logs in through take-over (milestone 
 ### Model
 One OpenAI-compatible client. During development: OpenRouter's free Muse Ember 1.1, which can read screenshots (tested) but needs about 1,000 output tokens per step because it reasons first, and allows 50 requests a day. Before testing milestones 6–7 and recording the demo, a one-time $10 OpenRouter credit raises that to 1,000 a day. DeepSeek V4.1 Flash stays the paid fallback.
 
-### Still open
-- How long task logs, results and screenshots are kept.
-- Take-over technology: terminal in the dashboard (xterm.js, vendored) and remote control of the virtual screen (existing VNC tooling versus forwarding input ourselves).
-- How tasks choose their apps: the front desk, a dashboard picker, or both; and where the app registry is configured.
-- Mapping MCP tool hints (read-only, destructive, open-world) to risk levels, and which MCP servers are allowed.
+### History and privacy
+Task descriptions, step logs, results and approvals are kept for `KEEP_HISTORY_DAYS` days (default 30; `0` keeps them forever), then deleted by the brain at startup and once a day. Any task can also be deleted from the dashboard. Screenshots are never written to disk: the live view keeps only the latest frame in memory, and screenshots sent to the model exist only for that request.
+
+### Take-over tools
+- **Terminal:** the hands run the agent's terminal in tmux. The dashboard shows it with xterm.js (MIT, served by Deskline itself like the Twilio SDK). Keystrokes go dashboard → brain → hands socket → `tmux` on the agent's session, so the owner and the agent see the same terminal.
+- **Screen:** the hands run x11vnc on the virtual screen, listening only on a Unix socket under `/run/deskline`. The dashboard shows it with noVNC (MPL-2.0, served by Deskline), and the brain relays the connection. It's view-only until the owner presses Take over; the brain enforces one controller at a time.
+- Neither is ever reachable from the network: both are relayed by the brain to the tailnet-only dashboard, behind the session and a fresh password check.
+
+### Choosing apps for a task
+- The built-in apps are Browser, Files and Terminal. `DESKLINE_APPS` in `.env` lists the ones that are enabled, and shared folders come from `/etc/deskline/shares`.
+- The dashboard's new-task box has an app picker with Browser preselected.
+- The front desk's `start_task` takes an `apps` list. Browser is the default; it adds Files or Terminal only when the owner names them ("in SandboxTest", "in the terminal"), and says which apps it chose when it confirms the task.
+- The worker gives the model only the tools of the chosen apps.
+
+### MCP tools
+- Only MCP servers listed in `/etc/deskline/mcp.json` are loaded, and they run inside the hands as `deskline-agent`, never in the brain. Each server becomes an app in the picker.
+- Risk levels come from MCP's tool annotations: `readOnlyHint` → read; not read-only and `destructiveHint: false` → change; destructive, or no annotations at all → send. Following MCP's own defaults, missing hints count as destructive and open-world.
+- `openWorldHint` marks a tool as outbound, so the taint rule applies to it.
+- Annotations come from the server, so they're hints, not guarantees. The owner can override any tool's risk in `mcp.json`, and mark tools that read private data, which taints the task.
+- Tool results are untrusted, like page text.
 
 ## 9. Build order
 
@@ -246,7 +261,7 @@ One OpenAI-compatible client. During development: OpenRouter's free Muse Ember 1
 | 2 | **Real worker** (built): sandbox user, Xvfb, Playwright browser tasks, action log | It actually does computer work |
 | 3 | **Dashboard** (built; calling awaits a real-account test): live screenshots, task log, stop button and new tasks behind a login; a Call button using the Voice JS SDK | Anyone can try it without a phone; the "watch it work" moment |
 | 4 | **Permissions and approvals** (built: risk levels, the taint rule, approvals on the dashboard and in `deskline-task`, a text notice; choosing apps per task arrives with the second app in milestone 5) | Nothing risky happens without the owner |
-| 4b | **Isolation and notifications**: the brain/hands split (section 8), two users, the reviewed install script, systemd services for Deskline, Xvfb and the tunnel, ntfy push notices | The agent's tools can't reach any secret; approvals reach the phone; it survives reboots |
+| 4b | **Isolation and notifications**: the brain/hands split (section 8), two users, the reviewed install script, systemd services for Deskline, Xvfb and the tunnel, ntfy push notices, the history setting (`KEEP_HISTORY_DAYS`) and task deletion | The agent's tools can't reach any secret; approvals reach the phone; it survives reboots |
 | 5 | **Shared folders**: file tools limited to folders the owner lists; trash instead of delete | Useful work on real files, safely |
 | 6 | **Terminal**: the agent works through a tmux session; the owner can take over in a dashboard terminal | The agent can run commands, and the owner can always step in |
 | 7 | **Take-over for the browser and other apps**: a clickable live screen; the login handoff | Logins without the model ever seeing a password |
