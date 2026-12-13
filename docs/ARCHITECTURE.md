@@ -217,6 +217,15 @@ For development and tests, the hands can run inside the brain's process (today's
 - Delete moves files to `/var/lib/deskline-agent/trash/<name>/`, restorable from the dashboard.
 - The first shared folder is `SandboxTest` (read-write, every change with approval). It's in `.gitignore`.
 
+### File transfer between the computer and the phone
+Two built-in shared folders carry files between the owner's phone and the computer: `To phone` and `From phone`, under `/srv/deskline/transfer/`.
+- **By hand:** the dashboard's Files tab lists `To phone` with a download button for each file, and has an upload button that puts files into `From phone`. Both work only on the tailnet, behind the dashboard session; there are no public links.
+- **By the agent:** "send me last month's invoices" makes the agent copy the files into `To phone` (a *change*, so it asks first unless change approvals are off), then a notice says how many files are ready, never their names. "File the photos I uploaded into Receipts" reads from `From phone`.
+- **Automatic, optional:** to have a folder on the phone fill itself, the owner runs Syncthing (open source, device to device over the tailnet, relays and global discovery off) on the two transfer folders. Deskline only reads and writes the folders, so the manual and automatic modes work the same for it.
+- Copying into `To phone` isn't *outbound*, because it only reaches the owner on the private network, so it doesn't trip the taint rule.
+- Files from the phone are untrusted input, like web pages: never executed, names cleaned, uploads limited in size (`UPLOAD_MAX_MB`, default 100).
+- Not used: Taildrop, because sending needs Tailscale operator rights that would let the brain change network settings (Funnel included); push-service attachments, because files would pass through someone else's server.
+
 ### Notifications
 Notifiers are a list, each optional:
 - **ntfy** (push to the phone through ntfy.sh, on a long random topic): short notices only, such as "Task 4 needs your OK" or "Task 4 is done", with a link to the tailnet dashboard. No task text, results or file contents, because they pass through a public server.
@@ -262,7 +271,7 @@ Task descriptions, step logs, results and approvals are kept for `KEEP_HISTORY_D
 | 3 | **Dashboard** (built; calling awaits a real-account test): live screenshots, task log, stop button and new tasks behind a login; a Call button using the Voice JS SDK | Anyone can try it without a phone; the "watch it work" moment |
 | 4 | **Permissions and approvals** (built: risk levels, the taint rule, approvals on the dashboard and in `deskline-task`, a text notice; choosing apps per task arrives with the second app in milestone 5) | Nothing risky happens without the owner |
 | 4b | **Isolation and notifications**: the brain/hands split (section 8), two users, the reviewed install script, systemd services for Deskline, Xvfb and the tunnel, ntfy push notices, the history setting (`KEEP_HISTORY_DAYS`) and task deletion | The agent's tools can't reach any secret; approvals reach the phone; it survives reboots |
-| 5 | **Shared folders**: file tools limited to folders the owner lists; trash instead of delete | Useful work on real files, safely |
+| 5 | **Shared folders and file transfer**: file tools limited to folders the owner lists; trash instead of delete; choosing apps per task; `To phone` / `From phone` with the dashboard's Files tab (download and upload) and a "send to phone" action; a Syncthing setup note | Useful work on real files, safely, and files to and from the phone |
 | 6 | **Terminal**: the agent works through a tmux session; the owner can take over in a dashboard terminal | The agent can run commands, and the owner can always step in |
 | 7 | **Take-over for the browser and other apps**: a clickable live screen; the login handoff | Logins without the model ever seeing a password |
 | 8 | **Phone and hardening**: approvals and progress on calls and callbacks, MCP tools under the same permissions, usage limits, the demo video | Complete for the hackathon (Jan 25) |

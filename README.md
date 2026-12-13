@@ -4,7 +4,7 @@ Call a phone number, tell it what you need done on your computer, hang up. Deskl
 
 Outside services stay at the edge, so any of them can be replaced without touching the core. Today voice and texts run on Twilio (**Conversation Relay** and SMS), and the thinking runs on any OpenAI-compatible model: a paid API, a free tier or a model on your own machine.
 
-> **Status: early development.** Calls, security checks, the conversation, the task queue, a real browser worker and a live dashboard work. Calling from the dashboard is built and waits for its first test on a real Twilio account. Approvals for risky actions work too. Next: isolating the agent's tools from Deskline's keys, push notifications, shared folders, a terminal, and taking over from the agent by hand. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+> **Status: early development.** Calls, security checks, the conversation, the task queue, a real browser worker and a live dashboard work. Calling from the dashboard is built and waits for its first test on a real Twilio account. Approvals for risky actions work too. Next: isolating the agent's tools from Deskline's keys, push notifications, shared folders, sending files to and from your phone, a terminal, and taking over from the agent by hand. See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## How it works
 
