@@ -155,6 +155,7 @@ button:disabled { opacity: 0.6; cursor: default; }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); }
 .s-running { background: var(--accent); box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent); }
 .s-queued { background: var(--warn); }
+.s-waiting { background: var(--warn); box-shadow: 0 0 0 4px color-mix(in srgb, var(--warn) 30%, transparent); }
 .s-done { background: var(--ok); }
 .s-failed { background: var(--bad); }
 .s-cancelled { background: var(--muted); }
@@ -172,3 +173,17 @@ button:disabled { opacity: 0.6; cursor: default; }
 .call-btn.hangup { background: var(--bad); color: #fff; }
 .call-btn.busy { background: var(--line); color: var(--muted); }
 #call .error { margin-top: 10px; }
+
+/* An action waiting for the owner's OK */
+.approval {
+  margin: 12px 0 4px;
+  padding: 14px;
+  border-radius: var(--radius);
+  border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent);
+  background: color-mix(in srgb, var(--warn) 10%, var(--card));
+}
+.approval-risk { margin: 0 0 6px; font-size: 13px; font-weight: 650; color: var(--warn); }
+.approval-summary { margin: 0 0 12px; font-size: 16px; overflow-wrap: anywhere; }
+.approval-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.approval-actions button { min-height: 46px; }
+.pill.waiting { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }

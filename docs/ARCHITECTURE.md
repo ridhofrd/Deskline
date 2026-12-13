@@ -110,7 +110,7 @@ This program can operate a computer and runs on a public phone number. Treat it 
 | A stranger calls the number | Caller-ID allowlist; unknown numbers get `<Reject/>` before the call is answered, which also costs nothing | Built |
 | Caller-ID spoofing | A PIN on top of the allowlist, compared in constant time, with the call ended after 3 wrong tries | Built |
 | Letting other people try it | Demo mode: unknown callers get a restricted session that can only run harmless, prewritten demo tasks | Built (task tools turned off for demo callers) |
-| **Prompt injection** from web pages or files | Page and file text is marked untrusted. The worker refuses to fill password or card fields. Every tool has a risk level, and changes and anything that sends data out need the owner's approval (section 7). Once a task has read private data, every outbound action needs approval. | Partly built (approvals in milestone 4) |
+| **Prompt injection** from web pages or files | Page and file text is marked untrusted. The worker refuses to fill password or card fields. Every tool has a risk level, and changes and anything that sends data out need the owner's approval (section 7). Once a task has read private data, every outbound action needs approval. | Built for the browser (approvals); files and terminal follow |
 | API key leaks | Keys live in `.env` with permissions `600`, are never committed, and are never placed in a prompt | Built (`.env` is gitignored) |
 | Agent damages the host | It runs as a separate user with no sudo, its own home and its own virtual screen, under systemd sandboxing. It can't open local files or reach localhost or the home network. | Built (`deploy/`, not yet run on CachyOS) |
 | Runaway costs | A step and time limit per task (built), a daily task cap and Twilio usage triggers (planned) | Partly built |
@@ -201,7 +201,7 @@ All of this lives only in the tailnet-only dashboard, never on the public addres
 | 1 | **Call works**: TwiML, WebSocket, PIN gate, streamed LLM replies, interruptions, task tools, SMS when a task finishes (the worker is a stand-in) | The voice experience and the security gate |
 | 2 | **Real worker** (built): sandbox user, Xvfb, Playwright browser tasks, action log | It actually does computer work |
 | 3 | **Dashboard** (built; calling awaits a real-account test): live screenshots, task log, stop button and new tasks behind a login; a Call button using the Voice JS SDK | Anyone can try it without a phone; the "watch it work" moment |
-| 4 | **Permissions and approvals**: app registry, a risk level for every tool, the taint rule, approvals on the dashboard with a text notice | Nothing risky happens without the owner |
+| 4 | **Permissions and approvals** (built: risk levels, the taint rule, approvals on the dashboard and in `deskline-task`, a text notice; choosing apps per task arrives with the second app in milestone 5) | Nothing risky happens without the owner |
 | 5 | **Shared folders**: file tools limited to folders the owner lists; trash instead of delete | Useful work on real files, safely |
 | 6 | **Terminal**: the agent works through a tmux session; the owner can take over in a dashboard terminal | The agent can run commands, and the owner can always step in |
 | 7 | **Take-over for the browser and other apps**: a clickable live screen; the login handoff | Logins without the model ever seeing a password |

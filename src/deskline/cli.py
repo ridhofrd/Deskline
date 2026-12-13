@@ -20,6 +20,7 @@ from typing import Any, TextIO
 from deskline.browser import make_executor
 from deskline.config import get_settings
 from deskline.frontdesk import FrontDesk, make_llm
+from deskline.permissions import ApprovalRequest, Decision
 from deskline.tasks import Status, TaskStore
 from deskline.worker import TaskFailed, Worker, stop
 
@@ -180,9 +181,19 @@ async def _task(description: str) -> int:
         await store.add_step(task.id, note)
         print(f"  - {note}", flush=True)
 
+    async def ask(request: ApprovalRequest) -> Decision:
+        print(f"  ? Needs your OK ({request.risk}): {request.summary}", flush=True)
+        try:
+            answer = (await _ask("    Approve? [y/N] ")).strip().lower()
+        except EOFError:
+            answer = ""
+        decision = Decision.APPROVED if answer in {"y", "yes"} else Decision.DENIED
+        await store.add_step(task.id, f"{decision.capitalize()}: {request.summary}")
+        return decision
+
     await store.update(task.id, status=Status.RUNNING)
     try:
-        result = await executor.run(task, report)
+        result = await executor.run(task, report, ask)
     except TaskFailed as exc:
         await store.update(task.id, status=Status.FAILED, result=str(exc))
         print(f"\nCouldn't finish: {exc}")

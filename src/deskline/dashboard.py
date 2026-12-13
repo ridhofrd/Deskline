@@ -24,7 +24,7 @@ from deskline.config import Settings
 from deskline.live import LiveFeed
 from deskline.security import BROWSER_IDENTITY
 from deskline.services import Services
-from deskline.tasks import ACTIVE, Task
+from deskline.tasks import ACTIVE, Approval, Status, Task, TaskStore
 
 STATIC = resources.files("deskline") / "static"
 MAX_TASK_LENGTH = 2000
@@ -43,6 +43,10 @@ router = APIRouter()
 
 class LoginBody(BaseModel):
     password: str = Field(max_length=256)
+
+
+class Decide(BaseModel):
+    approve: bool
 
 
 class NewTask(BaseModel):
@@ -89,6 +93,26 @@ def _task_json(task: Task) -> dict[str, Any]:
         "created_at": task.created_at,
         "updated_at": task.updated_at,
     }
+
+
+def _approval_json(approval: Approval) -> dict[str, Any]:
+    return {
+        "id": approval.id,
+        "task_id": approval.task_id,
+        "action": approval.action,
+        "summary": approval.summary,
+        "risk": approval.risk,
+        "status": approval.status,
+        "created_at": approval.created_at,
+    }
+
+
+async def _with_approval(store: TaskStore, task: Task) -> dict[str, Any]:
+    """The task, plus the action it is waiting for the owner to approve, if any."""
+    data = _task_json(task)
+    pending = await store.pending_approval(task.id) if task.status == Status.WAITING else None
+    data["approval"] = _approval_json(pending) if pending else None
+    return data
 
 
 # --- page ---
@@ -158,7 +182,8 @@ async def logout(response: Response) -> dict[str, bool]:
 
 @router.get("/api/tasks", dependencies=[Depends(require_owner)])
 async def list_tasks(request: Request) -> list[dict[str, Any]]:
-    return [_task_json(t) for t in await _services(request).store.recent(20)]
+    store = _services(request).store
+    return [await _with_approval(store, t) for t in await store.recent(20)]
 
 
 @router.post("/api/tasks", dependencies=[Depends(require_owner), Depends(_same_origin)])
@@ -177,7 +202,8 @@ async def get_task(task_id: int, request: Request) -> dict[str, Any]:
     if task is None:
         raise HTTPException(status_code=404, detail="no such task")
     steps = await store.steps(task_id)
-    return {**_task_json(task), "steps": [{"at": at, "note": note} for at, note in steps]}
+    data = await _with_approval(store, task)
+    return {**data, "steps": [{"at": at, "note": note} for at, note in steps]}
 
 
 @router.post(
@@ -193,6 +219,19 @@ async def stop_task(task_id: int, request: Request) -> dict[str, Any]:
     await services.store.cancel(task_id)
     services.worker.cancel_current(task_id)  # stops the browser loop itself, not just the label
     return {"stopped": True, "status": "cancelled"}
+
+
+@router.post(
+    "/api/approvals/{approval_id}", dependencies=[Depends(require_owner), Depends(_same_origin)]
+)
+async def decide_approval(approval_id: int, body: Decide, request: Request) -> dict[str, Any]:
+    services = _services(request)
+    if await services.store.get_approval(approval_id) is None:
+        raise HTTPException(status_code=404, detail="no such approval")
+    if not await services.worker.decide(approval_id, body.approve):
+        raise HTTPException(status_code=409, detail="this was already decided")
+    approval = await services.store.get_approval(approval_id)
+    return _approval_json(approval) if approval else {}
 
 
 # --- calling from the browser ---

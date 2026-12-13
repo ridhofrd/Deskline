@@ -59,6 +59,15 @@
     <article id="current" class="card" hidden>
       <p id="task-meta" class="meta"></p>
       <h2 id="task-title"></h2>
+      <section id="approval" class="approval" hidden aria-live="polite">
+        <p id="approval-risk" class="approval-risk"></p>
+        <p id="approval-summary" class="approval-summary"></p>
+        <div class="approval-actions">
+          <button id="approve" class="primary" type="button">Approve</button>
+          <button id="decline" class="secondary" type="button">Decline</button>
+        </div>
+        <p id="approval-error" class="error" role="alert"></p>
+      </section>
       <p id="task-result" class="result" hidden></p>
       <button id="stop" class="stop" type="button" hidden>Stop task</button>
       <ol id="steps" class="steps"></ol>

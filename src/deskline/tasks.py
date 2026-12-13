@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import sqlite3
 import time
 from collections.abc import Callable
@@ -14,16 +15,18 @@ from pathlib import Path
 class Status(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"
+    WAITING = "waiting"  # paused until the owner approves or declines an action
     DONE = "done"
     FAILED = "failed"
     CANCELLED = "cancelled"
 
 
-ACTIVE = (Status.QUEUED, Status.RUNNING)
+ACTIVE = (Status.QUEUED, Status.RUNNING, Status.WAITING)
 
 type _Fn[T] = Callable[[sqlite3.Connection], T]
 # Told about every change: ("task", id) when a task is created or changed,
-# ("step", id) when a line is added to its action log.
+# ("step", id) when a line is added to its action log, ("approval", id) when one of its
+# approvals is requested or decided.
 type StoreListener = Callable[[str, int], None]
 
 
@@ -57,7 +60,28 @@ CREATE TABLE IF NOT EXISTS task_steps (
     note    TEXT    NOT NULL
 );
 CREATE INDEX IF NOT EXISTS task_steps_by_task ON task_steps (task_id, id);
+CREATE TABLE IF NOT EXISTS approvals (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    task_id    INTEGER NOT NULL REFERENCES tasks(id),
+    action     TEXT    NOT NULL,
+    summary    TEXT    NOT NULL,
+    risk       TEXT    NOT NULL,
+    status     TEXT    NOT NULL,
+    created_at REAL    NOT NULL,
+    decided_at REAL
+);
+CREATE INDEX IF NOT EXISTS approvals_by_task ON approvals (task_id, id);
 """
+_APPROVAL_COLUMNS = "id, task_id, action, summary, risk, status, created_at, decided_at"
+_SELECT_APPROVAL = f"SELECT {_APPROVAL_COLUMNS} FROM approvals"  # noqa: S608
+_INSERT_APPROVAL = (
+    "INSERT INTO approvals (task_id, action, summary, risk, status, created_at)"  # noqa: S608
+    f" VALUES (?, ?, ?, ?, ?, ?) RETURNING {_APPROVAL_COLUMNS}"
+)
+_DECIDE_APPROVAL = (
+    "UPDATE approvals SET status = ?, decided_at = ? WHERE id = ? AND status = ?"  # noqa: S608
+    f" RETURNING {_APPROVAL_COLUMNS}"
+)
 _COLUMNS = "id, description, status, progress, result, caller, created_at, updated_at"
 # Built from constants only; every value is passed as a ? parameter.
 _SELECT = f"SELECT {_COLUMNS} FROM tasks"  # noqa: S608
@@ -79,6 +103,37 @@ def _row(row: tuple[object, ...]) -> Task:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class Approval:
+    """An action the agent asked the owner to approve. status is "pending" until decided."""
+
+    id: int
+    task_id: int
+    action: str
+    summary: str
+    risk: str
+    status: str
+    created_at: float
+    decided_at: float | None
+
+
+PENDING = "pending"
+
+
+def _approval(row: tuple[object, ...]) -> Approval:
+    id_, task_id, action, summary, risk, status, created, decided = row
+    return Approval(
+        id=int(str(id_)),
+        task_id=int(str(task_id)),
+        action=str(action),
+        summary=str(summary),
+        risk=str(risk),
+        status=str(status),
+        created_at=float(str(created)),
+        decided_at=None if decided is None else float(str(decided)),
+    )
+
+
 class TaskStore:
     """Small async wrapper around SQLite. All writes go through one lock."""
 
@@ -94,6 +149,11 @@ class TaskStore:
     def close(self) -> None:
         self._conn.close()
 
+    async def aclose(self) -> None:
+        """Close once any operation in progress has finished."""
+        async with self._lock:
+            self._conn.close()
+
     def add_listener(self, listener: StoreListener) -> None:
         self._listeners.append(listener)
 
@@ -103,7 +163,17 @@ class TaskStore:
 
     async def _run[T](self, fn: _Fn[T]) -> T:
         async with self._lock:
-            return await asyncio.to_thread(fn, self._conn)
+            job = asyncio.ensure_future(asyncio.to_thread(fn, self._conn))
+            try:
+                return await asyncio.shield(job)
+            except asyncio.CancelledError:
+                # A cancelled caller doesn't stop the thread. Hold the lock until the SQL has
+                # finished, so nothing else (least of all close()) touches the connection
+                # while it runs.
+                while not job.done():
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await asyncio.wait({job})
+                raise
 
     async def create(self, description: str, caller: str) -> Task:
         now = time.time()
@@ -194,7 +264,7 @@ class TaskStore:
 
         def op(c: sqlite3.Connection) -> bool:
             cur = c.execute(
-                "UPDATE tasks SET status = ?, updated_at = ? WHERE id = ? AND status IN (?, ?)",
+                "UPDATE tasks SET status = ?, updated_at = ? WHERE id = ? AND status IN (?, ?, ?)",
                 (Status.CANCELLED, now, task_id, *ACTIVE),
             )
             c.commit()
@@ -207,15 +277,73 @@ class TaskStore:
         return ok
 
     async def requeue_interrupted(self) -> int:
-        """On startup, put tasks that were running when we stopped back in the queue."""
+        """On startup, put tasks that were running when we stopped back in the queue.
+
+        Approvals still pending from before the restart can't be answered any more: the
+        task starts again from the beginning and will ask again if it needs to.
+        """
         now = time.time()
 
         def op(c: sqlite3.Connection) -> int:
+            c.execute(
+                "UPDATE approvals SET status = 'expired', decided_at = ? WHERE status = ?",
+                (now, PENDING),
+            )
             cur = c.execute(
-                "UPDATE tasks SET status = ?, updated_at = ? WHERE status = ?",
-                (Status.QUEUED, now, Status.RUNNING),
+                "UPDATE tasks SET status = ?, updated_at = ? WHERE status IN (?, ?)",
+                (Status.QUEUED, now, Status.RUNNING, Status.WAITING),
             )
             c.commit()
             return cur.rowcount
+
+        return await self._run(op)
+
+    # --- approvals ---
+
+    async def request_approval(
+        self, task_id: int, action: str, summary: str, risk: str
+    ) -> Approval:
+        now = time.time()
+
+        def op(c: sqlite3.Connection) -> Approval:
+            cur = c.execute(_INSERT_APPROVAL, (task_id, action, summary, risk, PENDING, now))
+            row = cur.fetchone()
+            c.commit()
+            return _approval(row)
+
+        approval = await self._run(op)
+        self._notify("approval", task_id)
+        return approval
+
+    async def decide(self, approval_id: int, status: str) -> Approval | None:
+        """Record the answer to a pending approval. None if it was already decided."""
+        now = time.time()
+
+        def op(c: sqlite3.Connection) -> Approval | None:
+            row = c.execute(_DECIDE_APPROVAL, (status, now, approval_id, PENDING)).fetchone()
+            c.commit()
+            return _approval(row) if row else None
+
+        approval = await self._run(op)
+        if approval is not None:
+            self._notify("approval", approval.task_id)
+        return approval
+
+    async def get_approval(self, approval_id: int) -> Approval | None:
+        def op(c: sqlite3.Connection) -> Approval | None:
+            row = c.execute(_SELECT_APPROVAL + " WHERE id = ?", (approval_id,)).fetchone()
+            return _approval(row) if row else None
+
+        return await self._run(op)
+
+    async def pending_approval(self, task_id: int) -> Approval | None:
+        """The approval a task is waiting on, if any."""
+
+        def op(c: sqlite3.Connection) -> Approval | None:
+            row = c.execute(
+                _SELECT_APPROVAL + " WHERE task_id = ? AND status = ? ORDER BY id DESC LIMIT 1",
+                (task_id, PENDING),
+            ).fetchone()
+            return _approval(row) if row else None
 
         return await self._run(op)

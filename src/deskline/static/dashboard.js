@@ -4,13 +4,20 @@
 "use strict";
 
 const $ = (id) => document.getElementById(id);
-const ACTIVE = new Set(["queued", "running"]);
+const ACTIVE = new Set(["queued", "running", "waiting"]);
 const STATUS_WORDS = {
-  queued: "Waiting",
+  queued: "Queued",
   running: "Working",
+  waiting: "Needs your OK",
   done: "Done",
   failed: "Failed",
   cancelled: "Stopped",
+};
+
+const RISK_WORDS = {
+  change: "Changes something · needs your OK",
+  send: "Sends or commits to something · needs your OK",
+  read: "Needs your OK",
 };
 
 const state = {
@@ -106,11 +113,15 @@ $("logout").addEventListener("click", async () => {
 
 async function refreshTasks() {
   const tasks = await (await api("/api/tasks")).json();
-  const running = tasks.find((t) => t.status === "running") || tasks.find((t) => t.status === "queued");
+  const running =
+    tasks.find((t) => t.status === "waiting") ||
+    tasks.find((t) => t.status === "running") ||
+    tasks.find((t) => t.status === "queued");
 
   const status = $("agent-status");
   status.textContent = running ? `${STATUS_WORDS[running.status]} · task ${running.id}` : "Idle";
-  status.classList.toggle("working", Boolean(running));
+  status.classList.toggle("working", Boolean(running) && running.status !== "waiting");
+  status.classList.toggle("waiting", Boolean(running) && running.status === "waiting");
 
   if (state.follow && running) state.selected = running.id;
   if (state.selected === null && tasks.length) state.selected = tasks[0].id;
@@ -165,6 +176,21 @@ async function refreshSelected() {
   result.textContent = task.result;
   result.hidden = !task.result;
 
+  const box = $("approval");
+  const approval = task.approval;
+  box.hidden = !approval;
+  if (approval) {
+    $("approval-risk").textContent = RISK_WORDS[approval.risk] || RISK_WORDS.read;
+    $("approval-summary").textContent = approval.summary;
+    if (box.dataset.approvalId !== String(approval.id)) {
+      box.dataset.approvalId = String(approval.id);
+      $("approval-error").textContent = "";
+      for (const id of ["approve", "decline"]) $(id).disabled = false;
+    }
+  } else {
+    delete box.dataset.approvalId;
+  }
+
   const stop = $("stop");
   stop.hidden = !ACTIVE.has(task.status);
   stop.disabled = false;
@@ -190,6 +216,27 @@ $("stop").addEventListener("click", async (event) => {
     await refreshTasks();
   }
 });
+
+async function decideApproval(approve) {
+  const box = $("approval");
+  const id = box.dataset.approvalId;
+  if (!id) return;
+  for (const button of ["approve", "decline"]) $(button).disabled = true;
+  $("approval-error").textContent = "";
+  try {
+    const res = await api(`/api/approvals/${id}`, { method: "POST", body: { approve } });
+    if (res.status === 409) $("approval-error").textContent = "This was already answered.";
+    else if (!res.ok) throw new Error(String(res.status));
+  } catch {
+    $("approval-error").textContent = "Couldn't send your answer. Try again.";
+    for (const button of ["approve", "decline"]) $(button).disabled = false;
+    return;
+  }
+  await refreshTasks();
+}
+
+$("approve").addEventListener("click", () => decideApproval(true));
+$("decline").addEventListener("click", () => decideApproval(false));
 
 $("new-task").addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -437,7 +484,7 @@ function connectEvents() {
     if (event.type === "frame") {
       state.lastFrameAt = Date.now();
       requestFrame(event.seq);
-    } else if (event.type === "task") {
+    } else if (event.type === "task" || event.type === "approval") {
       tasksChanged();
     } else if (event.type === "step" && event.task_id === state.selected) {
       stepAdded();

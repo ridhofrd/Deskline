@@ -114,7 +114,12 @@ def create_app(
         store.add_listener(feed.on_store)
         client = llm or make_llm(cfg)
         runner = executor or make_executor(cfg, client, frames=feed)
-        worker = Worker(store, runner, notifier or make_notifier(cfg))
+        worker = Worker(
+            store,
+            runner,
+            notifier or make_notifier(cfg),
+            approval_timeout=cfg.approval_timeout_seconds,
+        )
         worker_task = asyncio.create_task(worker.run_forever(), name="worker")
         app.state.services = Services(cfg, store, client, worker)
         log.info("Deskline ready; Twilio webhook: %s/twiml", cfg.public_base_url)
@@ -125,7 +130,7 @@ def create_app(
         finally:
             await stop(worker_task)
             await runner.aclose()
-            store.close()
+            await store.aclose()
 
     app = FastAPI(
         title="Deskline", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None

@@ -64,6 +64,13 @@ class Settings(BaseSettings):
     # Never let the agent reach localhost or your home network unless you mean to.
     worker_allow_private_hosts: bool = False
 
+    # Approvals. Actions that send data out or can't be undone always wait for your OK.
+    # Actions that change something you can undo (filling in a form field) wait too,
+    # unless this is false.
+    approve_changes: bool = True
+    # How long a task waits for your answer before the action counts as declined.
+    approval_timeout_seconds: float = 30 * 60
+
     # Voice
     agent_name: str = "Deskline"
     voice_language: str = "en-US"

@@ -63,5 +63,6 @@ class LiveFeed:
         self.publish({"type": "frame", "seq": self.frame_seq, "task_id": task_id})
 
     def on_store(self, kind: str, task_id: int) -> None:
-        """TaskStore listener: kind is "task" (created or changed) or "step" (new log line)."""
+        """TaskStore listener: kind is "task" (created or changed), "step" (new log line)
+        or "approval" (one was requested or decided)."""
         self.publish({"type": kind, "task_id": task_id})
