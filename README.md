@@ -15,7 +15,7 @@ flowchart LR
 
   subgraph Outside["Outside services, each swappable"]
     VOICE["Voice channel<br/><i>today: Twilio Conversation Relay</i>"]
-    NOTE["Notifiers<br/><i>today: Twilio SMS · planned: ntfy push</i>"]
+    NOTE["Notifiers<br/><i>Twilio SMS and ntfy push</i>"]
     TUN["Public tunnel<br/><i>today: Cloudflare Tunnel</i>"]
     LLM[("Language model<br/><i>any OpenAI-compatible API</i>")]
   end
@@ -120,7 +120,7 @@ flowchart LR
   H -.-x|"no access"| K
   H -.-x|"no access"| DB
 ```
-Web pages, files and command output are where an attack would come from, so the tools that touch them run as a separate user with no keys, no task history and only the folders you share. *Planned for the next milestone; during development both halves run as one process.*
+Web pages, files and command output are where an attack would come from, so the tools that touch them run as a separate user with no keys, no task history and only the folders you share. The installer sets this up; during development both halves run in one process.
 
 ### No lock-in
 The core only ever sees **text in and text out**. It doesn't know which phone company, model or tunnel sits around it:
@@ -128,7 +128,7 @@ The core only ever sees **text in and text out**. It doesn't know which phone co
 | Piece | Runs on today | Could also be | Swapping it means |
 |---|---|---|---|
 | Voice channel | Twilio Conversation Relay: Twilio does speech-to-text, the voice and turn-taking | another provider's audio stream, a browser microphone, a custom pendant, with self-hosted speech-to-text and voices | a new adapter for the call messages (see the architecture doc) |
-| Notifier | Twilio SMS | ntfy push (planned), another SMS provider, Telegram, email | one small class behind the existing `Notifier` interface |
+| Notifier | Twilio SMS, ntfy push | another SMS provider, Telegram, email | one small class behind the existing `Notifier` interface |
 | Language model | any OpenAI-compatible API: DeepSeek, OpenRouter, OpenAI, Ollama | any of these | three settings in `.env` |
 | Browser | Playwright with Chromium | another browser engine, or a different kind of worker | a new class behind the existing `Executor` interface |
 | Public tunnel | Cloudflare Tunnel | ngrok, Tailscale Funnel, a reverse proxy on your own server | nothing in Deskline: point `PUBLIC_BASE_URL` at it |
