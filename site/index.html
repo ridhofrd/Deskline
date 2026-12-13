@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deskline: call your computer</title>
+<meta name="description" content="Deskline is an open-source agent you phone. Say what you need done, hang up, and it does the work in a browser on its own sandboxed desktop, then texts you the result.">
+<meta property="og:title" content="Deskline: call your computer">
+<meta property="og:description" content="Phone a number, say what you need, hang up. Deskline does the work on its own sandboxed desktop and texts you the result.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://deskline.observer/">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b1f4b'/%3E%3Cpath d='M14 40h36v6H14z' fill='%23e0115f'/%3E%3Cpath d='M18 18h28v20H18z' fill='%23fff'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@700;800&family=Red+Hat+Text:wght@400;500;700&family=Red+Hat+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#070f26);--ink:light-dark(#0d1530,#e8ecf7);--soft:light-dark(#4a5578,#a9b3cf);
+--panel:light-dark(#f3f5fa,#0e1a3d);--line:light-dark(#d5dbea,#22305a);
+--band:#0b1f4b;--acc:#e0115f;--acc2:light-dark(#b30d4b,#ff5c98)}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:80px}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.6 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Red Hat Display",system-ui,sans-serif;line-height:1.06;margin:0 0 .45em}
+h1{font-size:clamp(40px,6vw,64px);font-weight:800;letter-spacing:-.01em}
+h2{font-size:clamp(30px,4vw,44px);font-weight:800}
+h3{font-size:21px;font-weight:700}
+p{margin:0 0 1em;max-width:62ch}
+a{color:var(--acc2)}
+code,pre{font-family:"Red Hat Mono",ui-monospace,monospace;font-size:15px}
+pre{background:#050f2e;color:#e8ecf7;border:1px solid #22305a;border-radius:12px;padding:18px 20px;overflow-x:auto;margin:0;line-height:1.6}
+.band{padding:clamp(48px,7vw,104px) max(5vw,16px)}
+.wrap{max-width:1200px;margin:0 auto}
+.dark{background:var(--band);color:#f3f5fb}
+.dark p{color:#cfd6ea}
+
+header.top{background:var(--band);color:#fff;padding:14px max(5vw,16px)}
+header.top .wrap{display:flex;align-items:center;gap:20px;flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:10px;font-family:"Red Hat Display";font-weight:800;font-size:22px;color:#fff;text-decoration:none;margin-right:auto}
+.logo svg{width:32px;height:32px}
+header.top nav{display:flex;gap:4px;flex-wrap:wrap}
+header.top nav a{color:#dfe5f5;text-decoration:none;font-weight:500;padding:10px 12px;border-radius:8px}
+@media(max-width:600px){header.top nav a:not(:last-child){display:none}}
+header.top nav a:hover,header.top nav a:focus-visible{background:#1a3470;outline:none}
+.btn{display:inline-flex;align-items:center;gap:8px;min-height:48px;padding:0 22px;border-radius:12px;font-weight:700;text-decoration:none;font-size:16px}
+.btn.pri{background:var(--acc);color:#fff}
+.btn.pri:hover{background:#c40e53}
+.btn.sec{border:2px solid #3b5aa5;color:#fff}
+.btn.sec:hover{background:#1a3470}
+.btn:focus-visible{outline:3px solid #ff8fb8;outline-offset:3px}
+
+.hero{padding-top:clamp(28px,5vw,64px)}
+.hero .wrap{display:grid;gap:clamp(24px,4vw,56px);grid-template-columns:minmax(0,1fr);align-items:center}
+@media(min-width:980px){.hero .wrap{grid-template-columns:minmax(0,5fr) minmax(0,6fr)}}
+.hero .lead{font-size:clamp(18px,2vw,21px);color:#d8def0;max-width:34ch}
+.cta{display:flex;gap:12px;flex-wrap:wrap;margin-top:28px}
+.status{display:inline-block;font-size:14.5px;font-weight:500;color:#ffd1e1;border:1px solid #7a2a55;border-radius:999px;padding:5px 14px;margin-bottom:22px}
+.art svg{display:block;width:100%;height:auto}
+.note{font-size:13.5px;color:#9fb0d8;margin-top:6px}
+
+.steps{display:grid;gap:clamp(16px,3vw,32px);grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));margin-top:28px}
+.step{border-top:4px solid var(--band);padding-top:18px}
+.step b{font-family:"Red Hat Display";font-size:44px;line-height:1;color:var(--acc2);display:block;margin-bottom:10px}
+.step p{color:var(--soft)}
+
+.split{display:grid;gap:clamp(24px,4vw,56px);grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.split{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.feats{list-style:none;padding:0;margin:0;display:grid;gap:12px}
+.feats li{background:var(--panel);border-radius:14px;padding:16px 18px}
+.feats b{font-family:"Red Hat Display";font-size:18px;display:block;margin-bottom:2px}
+.feats span{color:var(--soft);font-size:16px}
+
+.swap{display:grid;gap:10px;margin-top:8px}
+.swap div{display:grid;grid-template-columns:minmax(0,9em) minmax(0,1fr);gap:4px 16px;padding:14px 0;border-bottom:1px solid #29458a}
+.swap dt,.swap .k{font-family:"Red Hat Display";font-weight:700;color:#fff}
+.swap .v{color:#cfd6ea}
+.swap .v em{font-style:normal;color:#ff8fb8}
+@media(max-width:520px){.swap div{grid-template-columns:minmax(0,1fr)}}
+
+.shield{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));margin-top:24px}
+.shield div{background:var(--panel);border-radius:14px;padding:20px;border-left:6px solid var(--acc)}
+.shield h3{font-size:18px;margin-bottom:.3em}
+.shield p{color:var(--soft);font-size:16px;margin:0}
+
+.road{display:grid;gap:8px;margin-top:20px}
+.ms{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 18px;border-radius:12px;background:var(--panel)}
+.ms b{font-family:"Red Hat Display";font-size:18px}
+.ms span.t{font-size:13.5px;font-weight:700;padding:4px 12px;border-radius:999px;background:var(--line);white-space:nowrap}
+.ms.done span.t{background:var(--band);color:#fff}
+.ms.now{outline:2px solid var(--acc)}
+.ms.now span.t{background:var(--acc);color:#fff}
+.ms p{margin:2px 0 0;color:var(--soft);font-size:15.5px}
+
+footer{background:#050f2e;color:#b9c3de;padding:32px max(5vw,16px);font-size:15px}
+footer .wrap{display:flex;gap:16px;flex-wrap:wrap;justify-content:space-between}
+footer a{color:#dfe5f5}
+@media(prefers-reduced-motion:no-preference){.pulse{animation:pulse 2.4s ease-in-out infinite}@keyframes pulse{50%{opacity:.35}}}
+</style>
+</head>
+<body>
+
+<header class="top">
+ <div class="wrap">
+  <a class="logo" href="#">
+   <svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="14" fill="#16306b"/><path d="M18 18h28v20H18z" fill="#fff"/><path d="M14 40h36v6H14z" fill="#e0115f"/></svg>
+   Deskline
+  </a>
+  <nav aria-label="Main">
+   <a href="#how">How it works</a><a href="#features">Features</a><a href="#security">Security</a><a href="#start">Get started</a>
+   <a href="https://github.com/ridhofrd/Deskline">GitHub</a>
+  </nav>
+ </div>
+</header>
+
+<section class="band dark hero">
+ <div class="wrap">
+  <div>
+   <span class="status">Open source · early development</span>
+   <h1>Call your computer. It does the work.</h1>
+   <p class="lead">Phone a number, say what you need, hang up. Deskline works in a real browser on its own sandboxed desktop and texts you the result.</p>
+   <div class="cta">
+    <a class="btn pri" href="https://github.com/ridhofrd/Deskline">Get the code</a>
+    <a class="btn sec" href="#how">See how it works</a>
+   </div>
+  </div>
+  <figure class="art" style="margin:0">
+   <svg viewBox="0 0 720 520" role="img" aria-label="A phone on a call saying 'find the latest stable Python version', connected to a laptop whose browser is on python.org, and a text message coming back with the answer.">
+    <defs>
+     <linearGradient id="scr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a4fa3"/><stop offset="1" stop-color="#16306b"/></linearGradient>
+     <linearGradient id="lid" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3a5aa8"/><stop offset="1" stop-color="#22407f"/></linearGradient>
+     <linearGradient id="glow" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#e0115f"/><stop offset="1" stop-color="#ff8fb8"/></linearGradient>
+    </defs>
+    <style>
+     text{font-family:"Red Hat Text",sans-serif}
+     .d{font-family:"Red Hat Display",sans-serif;font-weight:700}
+    </style>
+    <!-- floor shadows -->
+    <ellipse cx="140" cy="470" rx="96" ry="12" fill="#06143a"/>
+    <ellipse cx="480" cy="434" rx="220" ry="12" fill="#06143a"/>
+
+    <!-- connection arc -->
+    <path d="M200 170C280 60 360 60 420 120" fill="none" stroke="url(#glow)" stroke-width="4" stroke-dasharray="2 10" stroke-linecap="round"/>
+    <circle cx="420" cy="120" r="7" fill="#ff8fb8" class="pulse"/>
+
+    <!-- laptop -->
+    <path d="M300 150q0-16 16-16h308q16 0 16 16v236H300z" fill="url(#lid)"/>
+    <path d="M300 150q0-16 16-16h308q16 0 16 16v8H300z" fill="#4a6bbd"/>
+    <rect x="316" y="152" width="308" height="220" rx="6" fill="#f3f5fb"/>
+    <!-- browser chrome -->
+    <rect x="316" y="152" width="308" height="30" rx="6" fill="#d5dbea"/>
+    <rect x="316" y="168" width="308" height="14" fill="#d5dbea"/>
+    <circle cx="332" cy="167" r="5" fill="#e0115f"/><circle cx="348" cy="167" r="5" fill="#f7a541"/><circle cx="364" cy="167" r="5" fill="#57c785"/>
+    <rect x="380" y="159" width="230" height="16" rx="8" fill="#fff"/>
+    <text x="392" y="171" font-size="11" fill="#4a5578">python.org/downloads</text>
+    <!-- page -->
+    <rect x="334" y="198" width="120" height="14" rx="4" fill="#0b1f4b"/>
+    <rect x="334" y="222" width="250" height="8" rx="4" fill="#b9c3de"/>
+    <rect x="334" y="238" width="210" height="8" rx="4" fill="#b9c3de"/>
+    <rect x="334" y="262" width="272" height="44" rx="8" fill="#fff" stroke="#e0115f" stroke-width="2.5"/>
+    <text x="348" y="289" font-size="14" class="d" fill="#0b1f4b">Download Python 3.15.3</text>
+    <rect x="334" y="320" width="230" height="8" rx="4" fill="#d5dbea"/>
+    <rect x="334" y="336" width="190" height="8" rx="4" fill="#d5dbea"/>
+    <!-- cursor -->
+    <path d="M560 276l22 18-9 2 6 11-5 3-6-11-8 6z" fill="#0b1f4b" stroke="#fff" stroke-width="1.5"/>
+    <!-- base -->
+    <path d="M262 386h416l-22 34H284z" fill="#2a4689"/>
+    <path d="M262 386h416v6H262z" fill="#5b7bc9"/>
+    <rect x="430" y="388" width="80" height="6" rx="3" fill="#1b3570"/>
+    <!-- step log card -->
+    <g>
+     <rect x="520" y="44" width="190" height="76" rx="12" fill="#132d6b" stroke="#3b5aa5"/>
+     <text x="536" y="68" font-size="12.5" class="d" fill="#ff8fb8">Agent steps</text>
+     <text x="536" y="90" font-size="12.5" fill="#dfe5f5">✓ Opened www.python.org</text>
+     <text x="536" y="110" font-size="12.5" fill="#dfe5f5">✓ Finished</text>
+    </g>
+
+    <!-- phone -->
+    <rect x="70" y="150" width="140" height="300" rx="26" fill="#e8ecf7"/>
+    <rect x="70" y="150" width="140" height="300" rx="26" fill="none" stroke="#fff" stroke-width="2"/>
+    <rect x="80" y="168" width="120" height="264" rx="14" fill="url(#scr)"/>
+    <rect x="120" y="158" width="40" height="6" rx="3" fill="#9aa6c6"/>
+    <text x="140" y="200" text-anchor="middle" font-size="12" fill="#b9c3de">Deskline · 00:21</text>
+    <circle cx="140" cy="246" r="30" fill="#e0115f"/>
+    <path d="M128 234c3-3 7-2 8 1l2 6c1 2 0 4-2 5l-2 1c2 5 7 10 12 12l1-2c1-2 3-3 5-2l6 2c3 1 4 5 1 8-4 3-9 4-15 1-8-4-14-11-17-19-2-6-2-10 1-13z" fill="#fff"/>
+    <!-- voice wave -->
+    <g fill="#ff8fb8">
+     <rect x="100" y="298" width="6" height="14" rx="3"/><rect x="112" y="290" width="6" height="30" rx="3"/><rect x="124" y="294" width="6" height="22" rx="3"/><rect x="136" y="284" width="6" height="42" rx="3"/><rect x="148" y="292" width="6" height="26" rx="3"/><rect x="160" y="288" width="6" height="34" rx="3"/><rect x="172" y="298" width="6" height="14" rx="3"/>
+    </g>
+    <rect x="92" y="340" width="96" height="70" rx="10" fill="#0d214f"/>
+    <text x="140" y="362" text-anchor="middle" font-size="11.5" fill="#dfe5f5">"Find the latest</text>
+    <text x="140" y="378" text-anchor="middle" font-size="11.5" fill="#dfe5f5">stable Python</text>
+    <text x="140" y="394" text-anchor="middle" font-size="11.5" fill="#dfe5f5">version."</text>
+
+    <!-- SMS bubble -->
+    <g>
+     <path d="M110 456l18-16 6 16z" fill="#fff"/><rect x="20" y="456" width="328" height="56" rx="14" fill="#fff"/>
+     <text x="36" y="480" font-size="12.5" class="d" fill="#e0115f">SMS from Deskline</text>
+     <text x="36" y="500" font-size="13" fill="#0b1f4b">Done: the latest stable Python is 3.15.3.</text>
+    </g>
+   </svg>
+   <figcaption class="note">From a real first run: a two-step task on python.org.</figcaption>
+  </figure>
+ </div>
+</section>
+
+<section class="band" id="how">
+ <div class="wrap">
+  <h2>A voice that answers fast, and a worker that takes its time</h2>
+  <p>A phone call needs an answer in under a second; a task on a computer takes minutes. Deskline splits the two, so you never wait on the line.</p>
+  <div class="steps">
+   <div class="step"><b>1</b><h3>You call and say what you need</h3><p>The front desk checks it's you, agrees on the task and puts it in the queue. Replies stream word by word, and you can interrupt.</p></div>
+   <div class="step"><b>2</b><h3>The worker uses a real browser</h3><p>It reads each page as text, picks one action at a time and logs every step, on its own virtual screen as a separate locked-down user.</p></div>
+   <div class="step"><b>3</b><h3>You get a text with the result</h3><p>Hang up whenever you like. Watch it live from your phone's browser, stop it, or send it new tasks.</p></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="features" style="background:var(--panel)">
+ <div class="wrap split">
+  <div>
+   <h2>What works today</h2>
+   <p>Deskline is in early development. These parts are built and tested; approvals by phone come next.</p>
+  </div>
+  <ul class="feats">
+   <li><b>Phone calls with a PIN</b><span>Unknown numbers are rejected before the call is answered. Owners need caller ID and a PIN.</span></li>
+   <li><b>A real browser worker</b><span>Open, click, type, choose, scroll, go back, take a screenshot, with every step logged.</span></li>
+   <li><b>A live dashboard</b><span>The agent's screen as it works, each step, a stop button and a box for new tasks.</span></li>
+   <li><b>Call from the browser</b><span>Talk to it from the dashboard with your microphone, no phone needed.</span></li>
+   <li><b>Text chat mode</b><span>Try tasks and shape the persona by typing, without paying for calls.</span></li>
+  </ul>
+ </div>
+</section>
+
+<section class="band dark">
+ <div class="wrap split">
+  <div>
+   <h2>No lock-in. Bring your own everything.</h2>
+   <p>The core only ever sees text in and text out. Every outside service sits at the edge, so you can swap it without touching the rest.</p>
+  </div>
+  <div class="swap">
+   <div><span class="k">Model</span><span class="v">Any OpenAI-compatible API: DeepSeek, OpenRouter, OpenAI, or a model on <em>your own machine</em>.</span></div>
+   <div><span class="k">Voice</span><span class="v">Twilio Conversation Relay today. Built so other voice channels can plug in.</span></div>
+   <div><span class="k">Messages</span><span class="v">Twilio SMS today, behind a small interface.</span></div>
+   <div><span class="k">Hosting</span><span class="v">Your own spare computer, reached through any HTTPS tunnel.</span></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" id="security">
+ <div class="wrap">
+  <h2>Built to be left running at home</h2>
+  <p>An agent that can use a computer and answers a public phone number has to be treated like an internet-facing service.</p>
+  <div class="shield">
+   <div><h3>Only you get in</h3><p>Signed requests from the phone provider, a caller-ID allowlist, and a PIN with three tries.</p></div>
+   <div><h3>Web pages can't give orders</h3><p>Page text is treated as untrusted data. It won't fill password or card fields, and stops before paying, sending, deleting or logging in.</p></div>
+   <div><h3>A sandbox with nothing to steal</h3><p>Its own user and virtual screen, no access to your files, localhost or your home network.</p></div>
+   <div><h3>A dashboard behind a lock</h3><p>A long password, signed expiring cookies, a lockout after repeated failures and a strict content policy.</p></div>
+  </div>
+ </div>
+</section>
+
+<section class="band" style="background:var(--panel)">
+ <div class="wrap">
+  <h2>Where it's heading</h2>
+  <div class="road">
+   <div class="ms done"><div><b>Calls, PIN and task queue</b><p>The voice experience and the security gate</p></div><span class="t">Built</span></div>
+   <div class="ms done"><div><b>A real browser worker</b><p>Sandboxed browser, action log, safety rules</p></div><span class="t">Built</span></div>
+   <div class="ms done"><div><b>Live dashboard</b><p>Watch, stop and start tasks from your phone</p></div><span class="t">Built</span></div>
+   <div class="ms now"><div><b>Approvals and callbacks</b><p>It pauses and asks you before anything risky</p></div><span class="t">Next</span></div>
+   <div class="ms"><div><b>Hardening</b><p>Runs unattended for weeks, with usage limits</p></div><span class="t">Planned</span></div>
+  </div>
+ </div>
+</section>
+
+<section class="band dark" id="start">
+ <div class="wrap split">
+  <div>
+   <h2>Try it by typing in five minutes</h2>
+   <p>You only need <a href="https://docs.astral.sh/uv/" style="color:#ff8fb8">uv</a> and a model API key; a free tier works. Phone calls need a Twilio account and an HTTPS tunnel, described in the README.</p>
+   <div class="cta"><a class="btn pri" href="https://github.com/ridhofrd/Deskline#setup">Read the setup guide</a></div>
+  </div>
+<pre><code>git clone https://github.com/ridhofrd/Deskline
+cd Deskline
+uv sync
+cp .env.example .env   # add your model key
+
+uv run deskline-task "find the latest stable Python version"
+uv run deskline-chat</code></pre>
+ </div>
+</section>
+
+<footer>
+ <div class="wrap">
+  <span>Deskline · MIT licensed</span>
+  <span><a href="https://github.com/ridhofrd/Deskline">Source on GitHub</a></span>
+ </div>
+</footer>
+</body>
+</html>
