@@ -68,6 +68,10 @@ class Settings(BaseSettings):
     worker_browser_path: str = ""
     # Never let the agent reach localhost or your home network unless you mean to.
     worker_allow_private_hosts: bool = False
+    # The hands (the browser and, later, files and a terminal) run in this process unless
+    # this is set: then they run as a separate user (deskline-hands) and Deskline talks to
+    # them over this Unix socket, e.g. /run/deskline/hands.sock. See docs/ARCHITECTURE.md.
+    hands_socket: str = ""
 
     # Approvals. Actions that send data out or can't be undone always wait for your OK.
     # Actions that change something you can undo (filling in a form field) wait too,

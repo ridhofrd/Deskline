@@ -10,8 +10,9 @@ from urllib.parse import parse_qs, urlsplit
 import pytest
 from playwright.async_api import BrowserContext, Route
 
-from deskline.browser import BrowserExecutor, is_private_host
+from deskline.browser import BrowserExecutor
 from deskline.config import Settings
+from deskline.hands import is_private_host
 from deskline.live import LiveFeed
 from deskline.tasks import Task, TaskStore
 from deskline.worker import TaskFailed
