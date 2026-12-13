@@ -21,3 +21,6 @@ logs/
 
 # Folders shared with the agent: personal files, never commit
 SandboxTest/
+
+# Wrangler (landing page deploys)
+.wrangler/

@@ -1,0 +1,10 @@
+// The landing page at https://deskline.observer: static files only, no code.
+// Deploy with: cd site && npx wrangler deploy
+{
+  "name": "deskline-site",
+  "compatibility_date": "2026-12-13",
+  "assets": { "directory": "./public" },
+  "workers_dev": false,
+  "preview_urls": false,
+  "routes": [{ "pattern": "deskline.observer", "custom_domain": true }]
+}

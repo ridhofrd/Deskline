@@ -20,6 +20,7 @@ uv run playwright install chromium              # needed for tests/test_browser.
 uv run deskline                                 # gateway + worker + dashboard on 127.0.0.1:8000
 uv run deskline-chat                            # talk to the front desk by typing (only LLM_* needed)
 uv run deskline-task "..."                      # run one worker task from the CLI
+(cd site && npx wrangler deploy)                # publish the landing page (site/public) to deskline.observer
 ```
 
 Before committing, run the full check list in AGENTS.md.
