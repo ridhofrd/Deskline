@@ -1,0 +1,12 @@
+{
+  "servers": {
+    "time": {
+      "command": "/usr/bin/uvx",
+      "args": ["mcp-server-time"],
+      "env": {},
+      "tools": {
+        "get_current_time": {"risk": "read"}
+      }
+    }
+  }
+}

@@ -8,6 +8,7 @@ from openai import AsyncOpenAI
 
 from deskline.config import Settings
 from deskline.hands import Hands
+from deskline.mcp_app import McpCatalog
 from deskline.takeover import TakeOver
 from deskline.tasks import TaskStore
 from deskline.usage import Usage
@@ -23,3 +24,4 @@ class Services:
     hands: Hands  # for the dashboard's files and terminal
     takeover: TakeOver
     usage: Usage
+    catalog: McpCatalog

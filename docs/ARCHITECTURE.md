@@ -182,7 +182,7 @@ A task names the apps it may use: picked on the dashboard or by phone ("Terminal
 1. The worker asks for a tool that needs approval. The policy layer records a pending approval: the task, the tool, its exact arguments (the command, the URL, the file paths) and the risk.
 2. The task moves to **waiting for you**. The notifier sends a short message, and the dashboard shows Approve and Deny with the arguments as plain text.
 3. The worker waits on the task store, the same way it waits for new tasks. Approve runs the tool. Deny, or no answer within 10 minutes, returns "the owner declined" to the model, so it can try another way or give up.
-4. Every decision goes in the step log. Later (milestone 8) the front desk can read out and take approvals on a call.
+4. Every decision goes in the step log. On a call, the front desk can read out pending approvals and take the answer: a decline by voice, an approval only with the keypad (press 1), so words on a web page can never talk the model into approving. With `CALL_FOR_APPROVALS`, Deskline calls the owner when an approval is waiting (PIN first, at most every 10 minutes).
 
 ### Take-over
 The owner can take control of the app a task is using, and give it back.
@@ -258,7 +258,7 @@ Task descriptions, step logs, results and approvals are kept for `KEEP_HISTORY_D
 - The worker gives the model only the tools of the chosen apps.
 
 ### MCP tools
-- Only MCP servers listed in `/etc/deskline/mcp.json` are loaded, and they run inside the hands as `deskline-agent`, never in the brain. Each server becomes an app in the picker.
+- Only MCP servers listed in `mcp.json` are loaded (next to `.env`; the installer copies it to `/etc/deskline-agent/mcp.json`, readable only by root and `deskline-agent`, because it may hold the servers' own tokens). They run inside the hands as `deskline-agent`, never in the brain, over stdio. Each server becomes an app called `mcp-<name>` in the picker. See `mcp.example.json`.
 - Risk levels come from MCP's tool annotations: `readOnlyHint` → read; not read-only and `destructiveHint: false` → change; destructive, or no annotations at all → send. Following MCP's own defaults, missing hints count as destructive and open-world.
 - `openWorldHint` marks a tool as outbound, so the taint rule applies to it.
 - Annotations come from the server, so they're hints, not guarantees. The owner can override any tool's risk in `mcp.json`, and mark tools that read private data, which taints the task.
@@ -276,5 +276,5 @@ Task descriptions, step logs, results and approvals are kept for `KEEP_HISTORY_D
 | 5 | **Shared folders and file transfer** (built: the Files app with list, read including PDFs, search, make folder, move, copy, write and delete to the trash; the app picker on the dashboard and in `start_task`; `To phone` / `From phone` with the dashboard's Files card and `send_to_phone`; bind mounts and ACLs in the installer): file tools limited to folders the owner lists; trash instead of delete; choosing apps per task; `To phone` / `From phone` with the dashboard's Files tab (download and upload) and a "send to phone" action; a Syncthing setup note | Useful work on real files, safely, and files to and from the phone |
 | 6 | **Terminal** (built: `run_command`, `read_terminal` and `press_key` on a shared tmux session; read-only commands from an allowlist run directly; take-over from the dashboard with a password check): the agent works through a tmux session; the owner can take over in a dashboard terminal | The agent can run commands, and the owner can always step in |
 | 7 | **Take-over for the browser** (built: a clickable live screen, typing and keys, the login handoff, kept logins with Forget, cookies of other sites cleared after each task): a clickable live screen; the login handoff | Logins without the model ever seeing a password |
-| 8 | **Phone and hardening**: approvals and progress on calls and callbacks, MCP tools under the same permissions, usage limits, the demo video | Complete for the hackathon (Jan 25) |
+| 8 | **Phone and hardening** (built: pending approvals on calls, declined by voice and approved only with the keypad; optional callbacks; MCP servers as apps; daily limits on tasks and model requests. The demo video is the owner's):  approvals and progress on calls and callbacks, MCP tools under the same permissions, usage limits, the demo video | Complete for the hackathon (Jan 25) |
 | 9 | *Later:* lessons memory, persona polish, the voice transport interface (section 6), then the pendant as a second voice channel | Learning from mistakes; no lock-in to one voice provider; custom hardware |

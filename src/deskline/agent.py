@@ -15,6 +15,7 @@ import asyncio
 import contextlib
 import json
 import logging
+from collections.abc import Callable
 from typing import Any, cast
 
 from openai import AsyncOpenAI
@@ -27,6 +28,8 @@ from deskline.files_hands import FileHands, parse_shares
 from deskline.hands import BrowserHands, BrowserOptions, ContextHook, Hands, LocalHands
 from deskline.hands_rpc import RemoteHands
 from deskline.live import FrameSink
+from deskline.mcp_app import PREFIX, McpApp, McpCatalog, enabled_apps
+from deskline.mcp_hands import McpHands, load_mcp_config
 from deskline.permissions import ApprovalRequest, AskOwner, Decision, Policy, declined_message
 from deskline.takeover import TakeOver
 from deskline.tasks import Task
@@ -86,6 +89,7 @@ class AgentExecutor:
         frame_interval: float = 1.0,
         takeover: TakeOver | None = None,
         usage: Usage | None = None,
+        catalog: McpCatalog | None = None,
     ) -> None:
         """hands defaults to hands in this process; on_context is for their browser (tests)."""
         self._settings = settings
@@ -95,20 +99,25 @@ class AgentExecutor:
         self._frame_interval = frame_interval
         self._takeover = takeover
         self._usage = usage
+        self._catalog = catalog
 
     async def aclose(self) -> None:
         await self.hands.aclose()
 
     def _apps(self, task: Task) -> list[App]:
-        wanted = [a for a in task.apps if a in self._settings.deskline_apps]
+        available = enabled_apps(self._settings, self._catalog)
+        wanted = [a for a in task.apps if a in available]
         missing = sorted(set(task.apps) - set(wanted))
         if missing:
             raise TaskFailed(f"these apps aren't enabled: {', '.join(missing)}")
-        makers = {
+        makers: dict[str, Callable[[], App]] = {
             "browser": lambda: BrowserApp(self._settings, self.hands),
             "files": lambda: FilesApp(self.hands),
             "terminal": lambda: TerminalApp(self.hands),
         }
+        if self._catalog is not None:
+            for server, tools in self._catalog.servers.items():
+                makers[PREFIX + server] = lambda s=server, t=tools: McpApp(s, t, self.hands)
         return [makers[name]() for name in wanted or ["browser"]]
 
     # --- the loop ---
@@ -321,7 +330,8 @@ def local_hands(settings: Settings, *, on_context: ContextHook | None = None) ->
     shares = parse_shares(settings.shares)
     terminal = terminal_for(shares, settings.transfer_path, settings.data_dir)
     browser = BrowserHands(browser_options(settings), on_context=on_context)
-    return LocalHands(browser, files, terminal)
+    mcp = McpHands(load_mcp_config(settings.mcp_config))
+    return LocalHands(browser, files, terminal, mcp)
 
 
 def make_hands(settings: Settings) -> Hands:
@@ -338,7 +348,16 @@ def make_executor(
     frames: FrameSink | None = None,
     takeover: TakeOver | None = None,
     usage: Usage | None = None,
+    catalog: McpCatalog | None = None,
 ) -> Executor:
     if settings.worker_executor == "placeholder":
         return PlaceholderExecutor()
-    return AgentExecutor(settings, llm, hands=hands, frames=frames, takeover=takeover, usage=usage)
+    return AgentExecutor(
+        settings,
+        llm,
+        hands=hands,
+        frames=frames,
+        takeover=takeover,
+        usage=usage,
+        catalog=catalog,
+    )

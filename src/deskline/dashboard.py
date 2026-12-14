@@ -27,6 +27,7 @@ from deskline.config import KNOWN_APPS, Settings
 from deskline.files_hands import MAX_CHUNK, TRANSFER
 from deskline.hands import ToolError
 from deskline.live import LiveFeed
+from deskline.mcp_app import enabled_apps
 from deskline.security import BROWSER_IDENTITY
 from deskline.services import Services
 from deskline.tasks import ACTIVE, Approval, Status, Task, TaskStore
@@ -155,7 +156,7 @@ async def me(request: Request) -> dict[str, Any]:
         "logged_in": auth.session_is_valid(request.cookies.get(SESSION_COOKIE)),
         "agent_name": _services(request).settings.agent_name,
         "calling": _services(request).settings.browser_calling_ready,
-        "apps": [a for a in KNOWN_APPS if a in _services(request).settings.deskline_apps],
+        "apps": enabled_apps(_services(request).settings, _services(request).catalog),
     }
 
 
@@ -203,7 +204,7 @@ async def create_task(body: NewTask, request: Request) -> dict[str, Any]:
         raise HTTPException(status_code=422, detail="the task is empty")
     settings = _services(request).settings
     apps = tuple(dict.fromkeys(a.lower() for a in body.apps)) or ("browser",)
-    unknown = [a for a in apps if a not in settings.deskline_apps]
+    unknown = [a for a in apps if a not in enabled_apps(settings, _services(request).catalog)]
     if unknown:
         raise HTTPException(status_code=422, detail=f"apps not enabled: {', '.join(unknown)}")
     try:

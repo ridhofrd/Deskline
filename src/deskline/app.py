@@ -19,6 +19,7 @@ from deskline.call import CallSession
 from deskline.config import Settings, get_settings
 from deskline.frontdesk import FrontDesk, make_llm
 from deskline.live import LiveFeed
+from deskline.mcp_app import McpCatalog
 from deskline.notify import Notifier, make_notifier
 from deskline.security import Access, caller_access, signature_is_valid
 from deskline.services import Services
@@ -91,8 +92,9 @@ def create_app(
         hands = make_hands(cfg)
         control = takeover or TakeOver()
         usage = Usage(cfg, store)
+        catalog = McpCatalog()
         runner = executor or make_executor(
-            cfg, client, hands, frames=feed, takeover=control, usage=usage
+            cfg, client, hands, frames=feed, takeover=control, usage=usage, catalog=catalog
         )
         reports = notifier or make_notifier(cfg)
         worker = Worker(
@@ -102,11 +104,14 @@ def create_app(
             approval_timeout=cfg.approval_timeout_seconds,
             takeover=control,
         )
-        background = [asyncio.create_task(worker.run_forever(), name="worker")]
+        background = [
+            asyncio.create_task(worker.run_forever(), name="worker"),
+            asyncio.create_task(catalog.keep_loading(hands), name="mcp-catalog"),
+        ]
         if cfg.keep_history_days:
             history = keep_history(store, cfg.keep_history_days)
             background.append(asyncio.create_task(history, name="keep-history"))
-        app.state.services = Services(cfg, store, client, worker, hands, control, usage)
+        app.state.services = Services(cfg, store, client, worker, hands, control, usage, catalog)
         log.info("Deskline ready; Twilio webhook: %s/twiml", cfg.public_base_url)
         if app.state.auth.enabled:
             log.info("dashboard: %s/", cfg.public_base_url)
@@ -163,6 +168,7 @@ def create_app(
                 cancel_running=services.worker.cancel_current,
                 decide=services.worker.decide if cfg.phone_approvals else None,
                 usage=services.usage,
+                extra_apps=services.catalog.apps(),
             )
 
         session = CallSession(cfg, ws.send_text, make_desk, lambda c: caller_access(c, cfg))

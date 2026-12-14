@@ -32,6 +32,7 @@ from playwright.async_api import BrowserContext, Page, Playwright, Route, async_
 from playwright.async_api import Error as PlaywrightError
 
 from deskline.files_hands import FileError, FileHands
+from deskline.mcp_hands import McpError, McpHands
 from deskline.terminal_hands import TerminalError, TerminalHands
 
 log = logging.getLogger(__name__)
@@ -535,10 +536,12 @@ class LocalHands:
         browser: BrowserHands,
         files: FileHands | None = None,
         terminal: TerminalHands | None = None,
+        mcp: McpHands | None = None,
     ) -> None:
         self.browser = browser
         self.files = files
         self.terminal = terminal
+        self.mcp = mcp
 
     async def observe(self) -> dict[str, Any]:
         return await self.browser.observe()
@@ -567,6 +570,13 @@ class LocalHands:
                 return await self.browser.call(op, args)
             except PlaywrightError as exc:
                 raise ToolError(short_error(exc)) from exc
+        if group == "mcp":
+            if self.mcp is None:
+                raise ToolError("no MCP servers are set up")
+            try:
+                return await self.mcp.call(op, args)
+            except McpError as exc:
+                raise ToolError(str(exc)) from exc
         if group == "terminal":
             if self.terminal is None:
                 raise ToolError("the terminal isn't set up")
@@ -578,6 +588,8 @@ class LocalHands:
         raise ToolError(f"unknown tool {tool}")
 
     async def aclose(self) -> None:
+        if self.mcp is not None:
+            await self.mcp.aclose()
         if self.terminal is not None:
             await asyncio.to_thread(self.terminal.close)
         await self.browser.aclose()

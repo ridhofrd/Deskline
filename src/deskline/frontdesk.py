@@ -28,7 +28,7 @@ FALLBACK_REPLY = "Sorry, I lost my train of thought. Could you say that again?"
 LIMIT_REPLY = "Sorry, I've used up today's limit for thinking. Let's talk again tomorrow."
 
 
-def system_prompt(settings: Settings, *, owner: bool) -> str:
+def system_prompt(settings: Settings, *, owner: bool, extra_apps: list[str] | None = None) -> str:
     who = (
         "You are talking to your owner."
         if owner
@@ -48,7 +48,7 @@ How to work:
 - Real work (browsing, looking things up, filling forms, using apps) is done by a background
   worker, through the start_task tool. Write the task description so the worker can do it
   without the conversation: include every detail the caller gave.
-- Give each task only the apps it needs: {_apps_help(settings)}
+- Give each task only the apps it needs: {_apps_help(settings, extra_apps or [])}
   When you confirm the task, mention any app other than the browser it will use.
 - If something important is missing, ask one short question before starting the task.
 - After starting a task, tell the caller you're on it and that you'll text them when done.
@@ -72,13 +72,17 @@ APP_HELP = {
 }
 
 
-def _apps_help(settings: Settings) -> str:
+def _apps_help(settings: Settings, extra_apps: list[str]) -> str:
     enabled = [a for a in APP_HELP if a in settings.deskline_apps]
-    return "; ".join(APP_HELP[a] for a in enabled) + "."
+    helps = [APP_HELP[a] for a in enabled]
+    helps += [
+        f"{a} for the tools of the owner's {a.removeprefix('mcp-')} MCP server" for a in extra_apps
+    ]
+    return "; ".join(helps) + "."
 
 
-def tools(settings: Settings) -> list[ChatCompletionToolParam]:
-    enabled = [a for a in APP_HELP if a in settings.deskline_apps]
+def tools(settings: Settings, extra_apps: list[str] | None = None) -> list[ChatCompletionToolParam]:
+    enabled = [a for a in APP_HELP if a in settings.deskline_apps] + (extra_apps or [])
     return [
         {
             "type": "function",
@@ -184,10 +188,17 @@ class FrontDesk:
     # An approval the caller may now approve with the keypad (see CallSession).
     armed: int | None = None
     usage: Usage | None = None
+    # More apps a task may use (the MCP servers), on top of DESKLINE_APPS.
+    extra_apps: list[str] = field(default_factory=lambda: [])
 
     def __post_init__(self) -> None:
         self.messages = [
-            {"role": "system", "content": system_prompt(self.settings, owner=self.owner)}
+            {
+                "role": "system",
+                "content": system_prompt(
+                    self.settings, owner=self.owner, extra_apps=self.extra_apps
+                ),
+            }
         ]
 
     async def reply(self, user_text: str) -> AsyncIterator[str]:
@@ -209,7 +220,7 @@ class FrontDesk:
             stream = await self.llm.chat.completions.create(
                 model=self.settings.llm_model,
                 messages=self.messages,
-                tools=tools(self.settings) if self.owner else omit,
+                tools=tools(self.settings, self.extra_apps) if self.owner else omit,
                 max_tokens=self.settings.llm_max_tokens,
                 stream=True,
                 extra_body=self.settings.llm_extra_body or None,
@@ -294,7 +305,8 @@ class FrontDesk:
                 return "error: description is empty"
             raw_apps = args.get("apps")
             wanted = [str(a).lower() for a in raw_apps] if isinstance(raw_apps, list) else []  # pyright: ignore[reportUnknownVariableType, reportUnknownArgumentType]
-            unknown = [a for a in wanted if a not in self.settings.deskline_apps]
+            allowed = {*self.settings.deskline_apps, *self.extra_apps}
+            unknown = [a for a in wanted if a not in allowed]
             if unknown:
                 return f"error: these apps aren't available: {', '.join(unknown)}"
             apps = tuple(wanted) or ("browser",)

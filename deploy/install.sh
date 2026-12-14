@@ -88,6 +88,16 @@ install -d -m 755 -o root -g root /etc/deskline-agent
 grep -E '^(WORKER_HEADLESS|WORKER_BROWSER_PATH|WORKER_ALLOW_PRIVATE_HOSTS|UPLOAD_MAX_MB)=' \
   "$SRC_DIR/.env" > /etc/deskline-agent/hands.env || true
 chmod 644 /etc/deskline-agent/hands.env
+# MCP servers (optional): mcp.json next to .env. It may hold tokens for those servers, so
+# only root and the agent's user can read it.
+if [[ -f "$SRC_DIR/mcp.json" ]]; then
+  python3 -c 'import json,sys; json.load(open(sys.argv[1]))' "$SRC_DIR/mcp.json" \
+    || fail "mcp.json isn't valid JSON"
+  install -m 640 -o root -g deskline-agent "$SRC_DIR/mcp.json" /etc/deskline-agent/mcp.json
+  echo "MCP_CONFIG=/etc/deskline-agent/mcp.json" >> /etc/deskline-agent/hands.env
+else
+  rm -f /etc/deskline-agent/mcp.json
+fi
 install -m 644 "$SRC_DIR/deploy/firewall.nft" /etc/deskline-agent/firewall.nft
 install -m 644 "$SRC_DIR/deploy/tmpfiles.conf" /etc/tmpfiles.d/deskline.conf
 systemd-tmpfiles --create /etc/tmpfiles.d/deskline.conf

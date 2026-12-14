@@ -153,6 +153,9 @@ We started with Twilio because Conversation Relay hands Deskline text rather tha
 - **A terminal**: the agent works in a bash shell as its own user, with links to your shared folders. Simple read-only commands (`ls`, `cat`, `grep`, `find`, `du` and a few more, joined with `|`) run on their own; every other command is shown to you word for word and runs only after your OK.
 - **Take over the terminal**: open it on the dashboard, enter your password again, and type into the same shell the agent uses. The agent waits until you hand it back (or you've been idle for 10 minutes).
 - **Take over the browser, log in yourself**: tap the live screen to click, type, scroll or open an address. When a site needs a login, the agent asks you to log in and waits; it never types or sees the password. Sites you logged in to stay logged in (with a **Forget** button); every other site's cookies are cleared after each task.
+- **Approve from a call**: ask "what needs my OK?" and it reads the action out. Say no to decline; to approve, press 1 on the keypad (a spoken yes is never enough). It can also call you when something needs your OK (`CALL_FOR_APPROVALS`).
+- **Your own tools through MCP**: list MCP servers in `mcp.json` (see `mcp.example.json`); each one becomes an app. Tools that say they only read run freely; others ask first, and you can override any tool's risk.
+- **Daily limits**: `MAX_TASKS_PER_DAY` and `MAX_MODEL_CALLS_PER_DAY` stop a runaway loop from running up a bill.
 - A text chat mode for working on the persona without paying for calls.
 
 ## Setup

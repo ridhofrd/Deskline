@@ -32,6 +32,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from deskline.files_hands import FileHands, parse_shares
 from deskline.hands import BrowserHands, BrowserOptions, Hands, LocalHands, ToolError, short_error
+from deskline.mcp_hands import McpHands, load_mcp_config
 from deskline.terminal_hands import terminal_for
 from deskline.worker import TaskFailed
 
@@ -272,6 +273,8 @@ class HandsSettings(BaseSettings):
     # Holds to-phone and from-phone.
     transfer_dir: Path = Path("data/transfer")
     upload_max_mb: int = 100
+    # MCP servers the agent may use (see mcp_hands.py); none if unset.
+    mcp_config: Path | None = None
     worker_headless: bool = False
     worker_browser_path: str = ""
     worker_allow_private_hosts: bool = False
@@ -312,7 +315,8 @@ async def _run(settings: HandsSettings) -> None:
     terminal = terminal_for(
         parse_shares(settings.shares), settings.transfer_dir, settings.hands_data_dir
     )
-    hands = LocalHands(browser, files, terminal)
+    mcp = McpHands(load_mcp_config(settings.mcp_config))
+    hands = LocalHands(browser, files, terminal, mcp)
     main = asyncio.current_task()
     loop = asyncio.get_running_loop()
     if main is not None:

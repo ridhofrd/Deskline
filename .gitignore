@@ -24,3 +24,4 @@ SandboxTest/
 
 # Wrangler (landing page deploys)
 .wrangler/
+mcp.json

@@ -86,6 +86,9 @@ class Settings(BaseSettings):
     transfer_dir: Path | None = None
     # Largest file you can upload from the dashboard.
     upload_max_mb: int = 100
+    # MCP servers the agent may use, as JSON (see docs/ARCHITECTURE.md). With the hands
+    # installed as a service, the installer copies it to /etc/deskline-agent/mcp.json.
+    mcp_config: Path | None = None
 
     # Answer approvals on a call: decline by voice, approve only with the keypad (press 1).
     phone_approvals: bool = True
