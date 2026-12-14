@@ -89,7 +89,10 @@ def parse_mcp_config(text: str) -> list[McpServer]:
 
 
 def load_mcp_config(path: Path | None) -> list[McpServer]:
-    if path is None or not path.exists():
+    if path is None or str(path) in ("", "."):  # unset, or set to nothing
+        return []
+    if not path.is_file():
+        log.warning("MCP config %s not found; no MCP servers", path)
         return []
     return parse_mcp_config(path.read_text())
 

@@ -18,7 +18,7 @@ from deskline.agent import AgentExecutor, browser_options
 from deskline.app import create_app
 from deskline.hands import BrowserHands, LocalHands, ToolError
 from deskline.mcp_app import McpApp, McpCatalog
-from deskline.mcp_hands import McpHands, McpServer, parse_mcp_config
+from deskline.mcp_hands import McpHands, McpServer, load_mcp_config, parse_mcp_config
 from deskline.notify import LogNotifier
 from deskline.permissions import ApprovalRequest, Decision, Risk
 from deskline.tasks import TaskStore
@@ -50,6 +50,8 @@ def test_the_config_is_checked() -> None:
         with pytest.raises(ValueError):
             parse_mcp_config(text)
     assert parse_mcp_config("{}") == []
+    assert load_mcp_config(None) == [] and load_mcp_config(Path("")) == []
+    assert load_mcp_config(Path("/nonexistent/mcp.json")) == []
 
 
 @pytest.fixture
