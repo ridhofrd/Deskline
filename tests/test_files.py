@@ -361,7 +361,7 @@ def login(client: TestClient) -> None:
 
 
 def test_dashboard_tasks_carry_their_apps(tmp_path: Path, home: Path) -> None:
-    with dash_client(tmp_path, home) as client:
+    with dash_client(tmp_path, home, deskline_apps=frozenset({"browser", "files"})) as client:
         login(client)
         assert client.get("/api/me").json()["apps"] == ["browser", "files"]
         made = client.post("/api/tasks", json={"description": "Tidy Docs", "apps": ["files"]})

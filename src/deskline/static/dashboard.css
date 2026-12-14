@@ -210,3 +210,28 @@ h3 { font-size: 14px; font-weight: 600; color: var(--muted); margin: 14px 0 4px;
 .approval-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .approval-actions button { min-height: 46px; }
 .pill.waiting { background: color-mix(in srgb, var(--warn) 22%, transparent); color: var(--warn); }
+
+/* terminal */
+.term-head { display: flex; align-items: center; gap: 10px; }
+.term-head h2 { margin: 0; }
+.term-head .link { margin-left: auto; }
+.term {
+  margin: 12px 0;
+  padding: 10px;
+  max-height: 55vh;
+  overflow: auto;
+  background: #050608;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: #d7dde8;
+  font: 12px/1.35 ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  white-space: pre;
+}
+.term-input { display: flex; gap: 8px; }
+.term-input input { flex: 1; min-width: 0; font-family: ui-monospace, Menlo, Consolas, monospace; }
+.term-keys { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.term-keys button { padding: 6px 10px; font-size: 14px; }
+.sr-only {
+  position: absolute; width: 1px; height: 1px; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap;
+}

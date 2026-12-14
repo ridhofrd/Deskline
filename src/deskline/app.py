@@ -23,6 +23,7 @@ from deskline.live import LiveFeed
 from deskline.notify import Notifier, make_notifier
 from deskline.security import Access, caller_access, needs_pin, signature_is_valid
 from deskline.services import Services
+from deskline.takeover import TakeOver
 from deskline.tasks import TaskStore, keep_history
 from deskline.worker import Executor, Worker, stop
 
@@ -105,6 +106,7 @@ def create_app(
     executor: Executor | None = None,
     notifier: Notifier | None = None,
     llm: AsyncOpenAI | None = None,
+    takeover: TakeOver | None = None,
 ) -> FastAPI:
     cfg = settings or get_settings()
     feed = LiveFeed()
@@ -115,14 +117,21 @@ def create_app(
         store.add_listener(feed.on_store)
         client = llm or make_llm(cfg)
         hands = make_hands(cfg)
-        runner = executor or make_executor(cfg, client, hands, frames=feed)
+        control = takeover or TakeOver()
+        runner = executor or make_executor(cfg, client, hands, frames=feed, takeover=control)
         reports = notifier or make_notifier(cfg)
-        worker = Worker(store, runner, reports, approval_timeout=cfg.approval_timeout_seconds)
+        worker = Worker(
+            store,
+            runner,
+            reports,
+            approval_timeout=cfg.approval_timeout_seconds,
+            takeover=control,
+        )
         background = [asyncio.create_task(worker.run_forever(), name="worker")]
         if cfg.keep_history_days:
             history = keep_history(store, cfg.keep_history_days)
             background.append(asyncio.create_task(history, name="keep-history"))
-        app.state.services = Services(cfg, store, client, worker, hands)
+        app.state.services = Services(cfg, store, client, worker, hands, control)
         log.info("Deskline ready; Twilio webhook: %s/twiml", cfg.public_base_url)
         if app.state.auth.enabled:
             log.info("dashboard: %s/", cfg.public_base_url)

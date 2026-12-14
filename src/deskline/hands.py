@@ -30,6 +30,7 @@ from playwright.async_api import BrowserContext, Page, Playwright, Route, async_
 from playwright.async_api import Error as PlaywrightError
 
 from deskline.files_hands import FileError, FileHands
+from deskline.terminal_hands import TerminalError, TerminalHands
 
 log = logging.getLogger(__name__)
 
@@ -387,11 +388,17 @@ class BrowserHands:
 
 
 class LocalHands:
-    """All the hands' tools in one object: the browser and, if configured, the files."""
+    """All the hands' tools in one object: the browser, the files and the terminal."""
 
-    def __init__(self, browser: BrowserHands, files: FileHands | None = None) -> None:
+    def __init__(
+        self,
+        browser: BrowserHands,
+        files: FileHands | None = None,
+        terminal: TerminalHands | None = None,
+    ) -> None:
         self.browser = browser
         self.files = files
+        self.terminal = terminal
 
     async def observe(self) -> dict[str, Any]:
         return await self.browser.observe()
@@ -415,7 +422,17 @@ class LocalHands:
                 return await asyncio.to_thread(files.call, op, args)
             except FileError as exc:
                 raise ToolError(str(exc)) from exc
+        if group == "terminal":
+            if self.terminal is None:
+                raise ToolError("the terminal isn't set up")
+            terminal = self.terminal
+            try:
+                return await asyncio.to_thread(terminal.call, op, args)
+            except TerminalError as exc:
+                raise ToolError(str(exc)) from exc
         raise ToolError(f"unknown tool {tool}")
 
     async def aclose(self) -> None:
+        if self.terminal is not None:
+            await asyncio.to_thread(self.terminal.close)
         await self.browser.aclose()

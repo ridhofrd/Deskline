@@ -149,7 +149,9 @@ We started with Twilio because Conversation Relay hands Deskline text rather tha
 - **Call from the dashboard**: a Call button talks to the agent through your browser's microphone, no phone needed (Twilio Voice JavaScript SDK).
 - **Shared folders**: the agent can list, read (PDFs too), search, sort, write and delete files, but only in folders you list in `SHARES`. Deleting and overwriting move the old copy to a trash folder, and every change asks first.
 - **Files to and from your phone**: the dashboard's Files card downloads anything in `To phone` and uploads into `From phone`. Say "send me the Kettle Shop invoice" and the agent copies it into `To phone`, then the done notice says how many files are waiting (never their names).
-- **Pick the apps for each task**: Browser, Files or both, from the dashboard or by saying it on the call ("in my Work folder"). The model only gets the tools of the apps you picked.
+- **Pick the apps for each task**: Browser, Files, Terminal or any mix, from the dashboard or by saying it on the call ("in my Work folder"). The model only gets the tools of the apps you picked.
+- **A terminal**: the agent works in a bash shell as its own user, with links to your shared folders. Simple read-only commands (`ls`, `cat`, `grep`, `find`, `du` and a few more, joined with `|`) run on their own; every other command is shown to you word for word and runs only after your OK.
+- **Take over the terminal**: open it on the dashboard, enter your password again, and type into the same shell the agent uses. The agent waits until you hand it back (or you've been idle for 10 minutes).
 - A text chat mode for working on the persona without paying for calls.
 
 ## Setup

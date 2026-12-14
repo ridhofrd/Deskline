@@ -8,6 +8,7 @@ from openai import AsyncOpenAI
 
 from deskline.config import Settings
 from deskline.hands import Hands
+from deskline.takeover import TakeOver
 from deskline.tasks import TaskStore
 from deskline.worker import Worker
 
@@ -18,4 +19,5 @@ class Services:
     store: TaskStore
     llm: AsyncOpenAI
     worker: Worker
-    hands: Hands  # for the dashboard's file downloads and uploads
+    hands: Hands  # for the dashboard's files and terminal
+    takeover: TakeOver

@@ -4,10 +4,11 @@
 #   sudo bash deploy/install.sh            from the project folder, after filling in .env
 #
 # Read this before running it. What it does, in order:
-#   1. Installs system packages: Python, uv, Xvfb, nftables and the browser's libraries.
+#   1. Installs system packages: Python, uv, Xvfb, nftables, tmux (the agent's terminal),
+#      ACL tools and the browser's libraries.
 #   2. Creates two locked-down system users (no login, no sudo, no access to /home):
 #        deskline        the brain: holds your keys and the task database
-#        deskline-agent  the hands: runs the agent's browser, sees no secret
+#        deskline-agent  the hands: runs the agent's browser, files and terminal, sees no secret
 #   3. Copies the app to /opt/deskline (read-only, owned by root) and installs its Python
 #      packages and Chromium there.
 #   4. Copies your .env to /etc/deskline/deskline.env, readable only by root and the brain.
@@ -43,7 +44,7 @@ if ss -Hltn 'sport = :8000' | grep -q . && ! systemctl is-active --quiet desklin
 fi
 
 say "1. System packages"
-pacman -S --needed --noconfirm python uv nftables xorg-server-xvfb curl acl \
+pacman -S --needed --noconfirm python uv nftables xorg-server-xvfb curl acl tmux \
   nss at-spi2-core libcups libxkbcommon libxcomposite libxdamage libxrandr mesa pango alsa-lib
 
 say "2. Users"

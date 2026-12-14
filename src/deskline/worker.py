@@ -16,6 +16,7 @@ from typing import Protocol
 
 from deskline.notify import Notifier
 from deskline.permissions import ApprovalRequest, AskOwner, Decision
+from deskline.takeover import TakeOver
 from deskline.tasks import Status, Task, TaskStore
 
 log = logging.getLogger(__name__)
@@ -82,12 +83,15 @@ class Worker:
         *,
         task_timeout: float = 15 * 60,
         approval_timeout: float = 10 * 60,
+        takeover: TakeOver | None = None,
     ) -> None:
         self._store = store
         self._executor = executor
         self._notifier = notifier
         self._timeout = task_timeout
         self._approval_timeout = approval_timeout
+        self._takeover = takeover
+        self._waited_base = 0.0
         self._current: asyncio.Task[str | TaskOutcome] | None = None
         self._current_id: int | None = None
         self._timed_out = False
@@ -134,17 +138,29 @@ class Worker:
         paused = self._paused_total
         if self._paused_since is not None:
             paused += now - self._paused_since
+        if self._takeover is not None:
+            paused += self._takeover.waited_seconds() - self._waited_base
         return now - self._started - paused
+
+    def _owner_has_it(self) -> bool:
+        return self._paused_since is not None or (
+            self._takeover is not None and self._takeover.waiting
+        )
+
+    @property
+    def current_id(self) -> int | None:
+        """The task running now, if any."""
+        return self._current_id
 
     async def _watchdog(self, job: asyncio.Task[str | TaskOutcome]) -> None:
         """Cancel the job once it has worked longer than the limit, not counting pauses."""
         while not job.done():
             remaining = self._timeout - self._active_seconds()
-            if remaining <= 0 and self._paused_since is None:
+            if remaining <= 0 and not self._owner_has_it():
                 self._timed_out = True
                 job.cancel()
                 return
-            if self._paused_since is not None:
+            if self._owner_has_it():
                 await asyncio.sleep(0.25)  # waiting for the owner: the clock is stopped
             else:
                 await asyncio.sleep(max(min(remaining, 1.0), 0.01))
@@ -164,6 +180,7 @@ class Worker:
         self._started = time.monotonic()
         self._paused_total = 0.0
         self._paused_since = None
+        self._waited_base = self._takeover.waited_seconds() if self._takeover else 0.0
         self._current = asyncio.create_task(self._executor.run(task, report, ask))
         watchdog = asyncio.create_task(self._watchdog(self._current))
         try:

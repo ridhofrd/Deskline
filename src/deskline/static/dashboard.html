@@ -103,6 +103,41 @@
       <p id="files-error" class="error" role="alert"></p>
     </section>
 
+    <section id="terminal" class="card" hidden>
+      <div class="term-head">
+        <h2>Terminal</h2>
+        <span id="term-who" class="pill">Agent</span>
+        <button id="term-toggle" class="link" type="button" aria-expanded="false">Show</button>
+      </div>
+      <div id="term-body" hidden>
+        <pre id="term-screen" class="term" aria-live="off"></pre>
+        <form id="take-form" class="stack">
+          <label for="take-password">Take over: the agent waits until you hand back. Enter your password to confirm.</label>
+          <input id="take-password" type="password" autocomplete="current-password" required>
+          <button type="submit" class="secondary">Take over</button>
+        </form>
+        <div id="term-controls" hidden>
+          <form id="type-form" class="term-input">
+            <label for="term-line" class="sr-only">Type a command</label>
+            <input id="term-line" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2000" placeholder="Type, then Run">
+            <button type="submit" class="primary">Run</button>
+          </form>
+          <div class="term-keys">
+            <button type="button" data-key="ctrl-c">Ctrl-C</button>
+            <button type="button" data-key="tab">Tab</button>
+            <button type="button" data-key="up">↑</button>
+            <button type="button" data-key="down">↓</button>
+            <button type="button" data-key="escape">Esc</button>
+            <button type="button" data-key="q">q</button>
+            <button type="button" data-key="enter">Enter</button>
+          </div>
+          <p class="meta">What you type isn't logged.</p>
+          <button id="hand-back" class="primary" type="button">Hand back to the agent</button>
+        </div>
+        <p id="term-error" class="error" role="alert"></p>
+      </div>
+    </section>
+
     <section class="card">
       <h2>Recent tasks</h2>
       <ul id="tasks" class="tasks"></ul>

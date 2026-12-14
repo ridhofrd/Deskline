@@ -28,7 +28,10 @@ from deskline.hands import BrowserHands, BrowserOptions, ContextHook, Hands, Loc
 from deskline.hands_rpc import RemoteHands
 from deskline.live import FrameSink
 from deskline.permissions import ApprovalRequest, AskOwner, Decision, Policy, declined_message
+from deskline.takeover import TakeOver
 from deskline.tasks import Task
+from deskline.terminal_app import TerminalApp
+from deskline.terminal_hands import terminal_for
 from deskline.tooling import App, Done, fn
 from deskline.worker import Executor, PlaceholderExecutor, ReportProgress, TaskFailed, TaskOutcome
 
@@ -80,6 +83,7 @@ class AgentExecutor:
         on_context: ContextHook | None = None,
         frames: FrameSink | None = None,
         frame_interval: float = 1.0,
+        takeover: TakeOver | None = None,
     ) -> None:
         """hands defaults to hands in this process; on_context is for their browser (tests)."""
         self._settings = settings
@@ -87,6 +91,7 @@ class AgentExecutor:
         self.hands = hands or local_hands(settings, on_context=on_context)
         self._frames = frames
         self._frame_interval = frame_interval
+        self._takeover = takeover
 
     async def aclose(self) -> None:
         await self.hands.aclose()
@@ -99,6 +104,7 @@ class AgentExecutor:
         makers = {
             "browser": lambda: BrowserApp(self._settings, self.hands),
             "files": lambda: FilesApp(self.hands),
+            "terminal": lambda: TerminalApp(self.hands),
         }
         return [makers[name]() for name in wanted or ["browser"]]
 
@@ -214,12 +220,27 @@ class AgentExecutor:
                 outcome = f"error: there is no tool called {name} in this task"
                 history.append({"role": "tool", "tool_call_id": call.id, "content": outcome})
                 continue
-            done = await self._one_action(app, name, args, policy, ask)
+            done = await self._wait_for_owner(app, report)
+            if done is None:
+                done = await self._one_action(app, name, args, policy, ask)
             if done.screenshot:
                 screenshot = done.screenshot
             await report(done.note)
             history.append({"role": "tool", "tool_call_id": call.id, "content": done.outcome})
         raise TaskFailed(f"reached the limit of {max_steps} steps")
+
+    async def _wait_for_owner(self, app: App, report: ReportProgress) -> Done | None:
+        """If the owner has taken over this app, wait for them to hand it back."""
+        control = self._takeover
+        if control is None or not control.held(app.name):
+            return None
+        await report(f"Waiting: you have the {app.name}")
+        await control.wait_free(app.name)
+        return Done(
+            f"not done: the owner took over the {app.name} and has now handed it back. "
+            "Things may have changed: look again before you go on.",
+            f"You handed back the {app.name}",
+        )
 
     async def _one_action(
         self, app: App, name: str, args: dict[str, Any], policy: Policy, ask: AskOwner | None
@@ -278,7 +299,10 @@ def local_hands(settings: Settings, *, on_context: ContextHook | None = None) ->
         settings.data_dir / "trash",
         upload_max_bytes=settings.upload_max_mb * 1024 * 1024,
     )
-    return LocalHands(BrowserHands(browser_options(settings), on_context=on_context), files)
+    shares = parse_shares(settings.shares)
+    terminal = terminal_for(shares, settings.transfer_path, settings.data_dir)
+    browser = BrowserHands(browser_options(settings), on_context=on_context)
+    return LocalHands(browser, files, terminal)
 
 
 def make_hands(settings: Settings) -> Hands:
@@ -288,8 +312,13 @@ def make_hands(settings: Settings) -> Hands:
 
 
 def make_executor(
-    settings: Settings, llm: AsyncOpenAI, hands: Hands, *, frames: FrameSink | None = None
+    settings: Settings,
+    llm: AsyncOpenAI,
+    hands: Hands,
+    *,
+    frames: FrameSink | None = None,
+    takeover: TakeOver | None = None,
 ) -> Executor:
     if settings.worker_executor == "placeholder":
         return PlaceholderExecutor()
-    return AgentExecutor(settings, llm, hands=hands, frames=frames)
+    return AgentExecutor(settings, llm, hands=hands, frames=frames, takeover=takeover)

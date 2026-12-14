@@ -32,6 +32,7 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from deskline.files_hands import FileHands, parse_shares
 from deskline.hands import BrowserHands, BrowserOptions, Hands, LocalHands, ToolError, short_error
+from deskline.terminal_hands import terminal_for
 from deskline.worker import TaskFailed
 
 log = logging.getLogger(__name__)
@@ -263,7 +264,7 @@ class HandsSettings(BaseSettings):
     hands_socket: Path = Path("/run/deskline/hands.sock")
     # Users allowed to connect besides the hands' own user: the brain.
     hands_allowed_users: Annotated[frozenset[str], NoDecode] = frozenset({"deskline"})
-    # The browser profile and the trash folder live here.
+    # The browser profile, the trash folder and the terminal's folder live here.
     hands_data_dir: Path = Path("data/hands")
     # Shared folders, as in .env: "Name=/path:rw;Other=/path:ro". The installer points
     # these at the folders it mounts for the hands.
@@ -308,7 +309,10 @@ async def _run(settings: HandsSettings) -> None:
         settings.hands_data_dir / "trash",
         upload_max_bytes=settings.upload_max_mb * 1024 * 1024,
     )
-    hands = LocalHands(browser, files)
+    terminal = terminal_for(
+        parse_shares(settings.shares), settings.transfer_dir, settings.hands_data_dir
+    )
+    hands = LocalHands(browser, files, terminal)
     main = asyncio.current_task()
     loop = asyncio.get_running_loop()
     if main is not None:

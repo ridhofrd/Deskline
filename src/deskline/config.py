@@ -16,7 +16,7 @@ from deskline.files_hands import parse_shares
 # sending notices, so it has to be long and random.
 NTFY_TOPIC_RE = re.compile(r"[A-Za-z0-9_-]{24,64}")
 # Every app Deskline knows; DESKLINE_APPS picks which are enabled.
-KNOWN_APPS = ("browser", "files")
+KNOWN_APPS = ("browser", "files", "terminal")
 
 
 class Settings(BaseSettings):
@@ -72,13 +72,13 @@ class Settings(BaseSettings):
     worker_browser_path: str = ""
     # Never let the agent reach localhost or your home network unless you mean to.
     worker_allow_private_hosts: bool = False
-    # The hands (the browser and, later, files and a terminal) run in this process unless
+    # The hands (the browser, the files and the terminal) run in this process unless
     # this is set: then they run as a separate user (deskline-hands) and Deskline talks to
     # them over this Unix socket, e.g. /run/deskline/hands.sock. See docs/ARCHITECTURE.md.
     hands_socket: str = ""
 
     # Apps the agent may use. A task gets only the apps it asks for (Browser by default).
-    deskline_apps: Annotated[frozenset[str], NoDecode] = frozenset({"browser", "files"})
+    deskline_apps: Annotated[frozenset[str], NoDecode] = frozenset(KNOWN_APPS)
     # Folders the agent may work in: "Name=/absolute/path:rw;Other=/path:ro". Changes in a
     # read-write folder still wait for your OK unless APPROVE_CHANGES is false.
     shares: str = ""

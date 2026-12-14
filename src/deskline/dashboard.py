@@ -30,6 +30,7 @@ from deskline.live import LiveFeed
 from deskline.security import BROWSER_IDENTITY
 from deskline.services import Services
 from deskline.tasks import ACTIVE, Approval, Status, Task, TaskStore
+from deskline.terminal_hands import KEYS, MAX_TYPE
 
 STATIC = resources.files("deskline") / "static"
 MAX_TASK_LENGTH = 2000
@@ -411,3 +412,108 @@ async def delete_file(request: Request, path: str) -> dict[str, Any]:
     if path.split("/", 1)[0] not in TRANSFER:
         raise HTTPException(status_code=403, detail="only to-phone and from-phone files")
     return await _files(request, "delete", {"path": path})
+
+
+# --- terminal and take-over ---
+
+
+class TakeBody(BaseModel):
+    password: str = Field(max_length=256)
+
+
+class TypeBody(BaseModel):
+    text: str = Field(default="", max_length=MAX_TYPE)
+    enter: bool = False
+
+
+class KeyBody(BaseModel):
+    key: str = Field(max_length=20)
+
+
+def _terminal_on(request: Request) -> None:
+    if "terminal" not in _services(request).settings.deskline_apps:
+        raise HTTPException(status_code=404, detail="the terminal app is off")
+
+
+async def _terminal(request: Request, op: str, args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        result = await _services(request).hands.call(f"terminal.{op}", args)
+    except ToolError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    data = cast(dict[str, Any], result) if isinstance(result, dict) else {}
+    return {
+        "screen": str(data.get("screen", "")),
+        "busy": bool(data.get("busy")),
+        "yours": _services(request).takeover.held("terminal"),
+    }
+
+
+async def _log_owner(request: Request, note: str) -> None:
+    services = _services(request)
+    task_id = services.worker.current_id
+    if task_id is not None:
+        await services.store.add_step(task_id, note)
+
+
+def _require_control(request: Request) -> None:
+    control = _services(request).takeover
+    if not control.held("terminal"):
+        raise HTTPException(status_code=409, detail="take over the terminal first")
+    control.touch("terminal")
+
+
+@router.get("/api/terminal", dependencies=[Depends(require_owner), Depends(_terminal_on)])
+async def terminal_screen(request: Request) -> dict[str, Any]:
+    """The agent's terminal as text, and whether the owner has control."""
+    return await _terminal(request, "screen", {})
+
+
+@router.post(
+    "/api/terminal/take",
+    dependencies=[Depends(require_owner), Depends(_same_origin), Depends(_terminal_on)],
+)
+async def take_terminal(body: TakeBody, request: Request) -> dict[str, Any]:
+    """Take control from the agent. Asks for the dashboard password again."""
+    result = _auth(request).login(body.password)
+    if result is Login.LOCKED:
+        raise HTTPException(status_code=429, detail="too many attempts, try again later")
+    if result is Login.WRONG:
+        await asyncio.sleep(1)
+        raise HTTPException(status_code=401, detail="wrong password")
+    control = _services(request).takeover
+    if not control.held("terminal"):
+        control.take("terminal")
+        await _log_owner(request, "You took over the terminal")
+    return await _terminal(request, "screen", {})
+
+
+@router.post(
+    "/api/terminal/give",
+    dependencies=[Depends(require_owner), Depends(_same_origin), Depends(_terminal_on)],
+)
+async def give_terminal(request: Request) -> dict[str, Any]:
+    """Hand control back to the agent."""
+    if _services(request).takeover.give("terminal"):
+        await _log_owner(request, "You handed the terminal back")
+    return await _terminal(request, "screen", {})
+
+
+@router.post(
+    "/api/terminal/type",
+    dependencies=[Depends(require_owner), Depends(_same_origin), Depends(_terminal_on)],
+)
+async def type_in_terminal(body: TypeBody, request: Request) -> dict[str, Any]:
+    """Type a line (what you type isn't logged: it may be a password)."""
+    _require_control(request)
+    return await _terminal(request, "type", {"text": body.text, "enter": body.enter})
+
+
+@router.post(
+    "/api/terminal/key",
+    dependencies=[Depends(require_owner), Depends(_same_origin), Depends(_terminal_on)],
+)
+async def press_in_terminal(body: KeyBody, request: Request) -> dict[str, Any]:
+    _require_control(request)
+    if body.key not in KEYS:
+        raise HTTPException(status_code=422, detail="unknown key")
+    return await _terminal(request, "key", {"key": body.key})

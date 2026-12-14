@@ -1,4 +1,4 @@
-# The hands: the agent's browser (and later its file tools and terminal), as their own user.
+# The hands: the agent's browser, file tools and terminal (tmux), as their own user.
 # No keys, no task history, no access to your home folder, and a firewall rule keeps them
 # off localhost and your networks. Only the brain can talk to them, over a Unix socket.
 [Unit]
@@ -29,6 +29,8 @@ ProtectHome=yes
 ReadWritePaths=/var/lib/deskline-agent /run/deskline
 InaccessiblePaths=-/etc/deskline -/var/lib/deskline
 PrivateTmp=yes
+# The agent's terminal can't see other users' processes.
+ProtectProc=invisible
 # ...but the virtual screen's socket from the shared /tmp, so the browser finds display :99.
 BindReadOnlyPaths=-/tmp/.X11-unix
 ProtectKernelTunables=yes

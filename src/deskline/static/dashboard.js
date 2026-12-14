@@ -20,7 +20,7 @@ const RISK_WORDS = {
   read: "Needs your OK",
 };
 
-const APP_NAMES = { browser: "Browser", files: "Files" };
+const APP_NAMES = { browser: "Browser", files: "Files", terminal: "Terminal" };
 
 const state = {
   apps: ["browser"], // apps the owner enabled
@@ -527,6 +527,7 @@ function setUpApps(me) {
   }
   $("app-picker").hidden = state.apps.length < 2;
   $("files").hidden = !state.apps.includes("files");
+  $("terminal").hidden = !state.apps.includes("terminal");
 }
 
 function size(bytes) {
@@ -597,6 +598,104 @@ $("upload-form").addEventListener("submit", async (event) => {
     status.textContent = error.message;
   } finally {
     button.disabled = false;
+  }
+});
+
+// --- terminal and take-over ---
+
+const term = { open: false, yours: false, timer: null };
+
+function showTerminal(data) {
+  const screen = $("term-screen");
+  const atBottom = screen.scrollTop + screen.clientHeight >= screen.scrollHeight - 4;
+  screen.textContent = data.screen || "";
+  if (atBottom) screen.scrollTop = screen.scrollHeight;
+  term.yours = Boolean(data.yours);
+  $("term-who").textContent = term.yours ? "You" : "Agent";
+  $("term-who").classList.toggle("live", term.yours);
+  $("take-form").hidden = term.yours;
+  $("term-controls").hidden = !term.yours;
+}
+
+async function terminalCall(path, body) {
+  $("term-error").textContent = "";
+  const res = await api(path, body === undefined ? {} : { method: "POST", body });
+  if (res.status === 409) {
+    term.yours = false;
+    throw new Error("The agent has the terminal again (you were idle). Take over again.");
+  }
+  if (res.status === 429) throw new Error("Too many wrong passwords. Try again later.");
+  if (res.status === 401) throw new Error("Wrong password.");
+  if (!res.ok) throw new Error("The terminal didn't answer.");
+  const data = await res.json();
+  showTerminal(data);
+  return data;
+}
+
+async function pollTerminal() {
+  clearTimeout(term.timer);
+  if (!term.open) return;
+  try {
+    await terminalCall("/api/terminal");
+  } catch (error) {
+    $("term-error").textContent = error.message;
+  }
+  term.timer = setTimeout(pollTerminal, term.yours ? 800 : 2000);
+}
+
+$("term-toggle").addEventListener("click", () => {
+  term.open = !term.open;
+  $("term-body").hidden = !term.open;
+  $("term-toggle").textContent = term.open ? "Hide" : "Show";
+  $("term-toggle").setAttribute("aria-expanded", String(term.open));
+  pollTerminal();
+});
+
+$("take-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("take-password");
+  try {
+    await terminalCall("/api/terminal/take", { password: input.value });
+    input.value = "";
+    $("term-line").focus();
+  } catch (error) {
+    $("term-error").textContent = error.message;
+  }
+  pollTerminal();
+});
+
+$("type-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("term-line");
+  try {
+    await terminalCall("/api/terminal/type", { text: input.value, enter: true });
+    input.value = "";
+  } catch (error) {
+    $("term-error").textContent = error.message;
+  }
+});
+
+for (const button of document.querySelectorAll("#term-controls [data-key]")) {
+  button.addEventListener("click", async () => {
+    const input = $("term-line");
+    try {
+      if (input.value) {
+        // Type what's in the box first, so Tab completes it and Enter runs it.
+        await terminalCall("/api/terminal/type", { text: input.value, enter: false });
+        input.value = "";
+      }
+      await terminalCall("/api/terminal/key", { key: button.dataset.key });
+    } catch (error) {
+      $("term-error").textContent = error.message;
+    }
+  });
+}
+
+$("hand-back").addEventListener("click", async () => {
+  try {
+    await terminalCall("/api/terminal/give", {});
+  } catch (error) {
+    $("term-error").textContent = error.message;
   }
 });
 

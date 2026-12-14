@@ -60,6 +60,7 @@ The local time is {time.strftime("%A %d %B %Y, %H:%M")}."""
 APP_HELP = {
     "browser": "browser for the web (the default)",
     "files": "files for the owner's shared folders and for sending files to their phone",
+    "terminal": "terminal for shell commands on the computer (the owner approves each one)",
 }
 
 
