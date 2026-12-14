@@ -69,8 +69,8 @@ Safety rules, always:
   buying, booking, sending, posting and deleting wait for the owner's approval: call the tool
   as normal and you will be told whether the owner approved it. If they decline, don't try it
   again or work around it; finish with what is ready, or give up.
-- Never type passwords, card numbers or other secrets. If a page needs you to log in, finish
-  and say so."""
+- Never type passwords, card numbers or other secrets. If a page needs you to log in, ask the
+  owner to log in (when you have a tool for it), or finish and say so."""
 
 
 class AgentExecutor:
@@ -124,12 +124,21 @@ class AgentExecutor:
                 with contextlib.suppress(asyncio.CancelledError):
                     await streamer
                 await self._send_frame(task.id)  # the final state of the screen
+            if browsing:
+                await self._tidy_cookies()
         extra = [app.summary() for app in apps]
         notes = [text for text, _ in extra if text]
         files = sum(count for _, count in extra)
         if notes:
             result = result + "\n\n" + "\n".join(notes)
         return TaskOutcome(result, files_ready=files) if files else result
+
+    async def _tidy_cookies(self) -> None:
+        """After a task, drop the cookies of every site the owner didn't log in to."""
+        try:
+            await self.hands.call("browser.tidy", {})
+        except Exception as exc:  # never fail a finished task over it
+            log.warning("couldn't clear the browser's cookies: %s", exc)
 
     async def _stream(self, task_id: int) -> None:
         """Send the screen to the dashboard about once a second, only while someone watches."""
@@ -249,7 +258,9 @@ class AgentExecutor:
             check = await app.check(name, args)
         except (ValueError, TypeError):
             check = None  # the action itself will fail and report why
-        if check is not None and policy.needs_approval(check.risk, outbound=check.outbound):
+        if check is not None and (
+            check.handoff or policy.needs_approval(check.risk, outbound=check.outbound)
+        ):
             if ask is None:
                 return Done(
                     "not done: this action needs the owner's approval, which can't be asked "

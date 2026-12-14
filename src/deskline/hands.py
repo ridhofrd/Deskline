@@ -17,13 +17,15 @@ import asyncio
 import base64
 import contextlib
 import ipaddress
+import json
 import logging
 import os
+import re
 import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 from urllib.parse import urlsplit
 
 from playwright.async_api import BrowserContext, Page, Playwright, Route, async_playwright
@@ -97,7 +99,9 @@ OBSERVE_JS = r"""
     }
     const item = { id: n, tag, type: tag === 'input' ? (el.type || 'text') : '', label: label.slice(0, 80) };
     if (tag === 'select') item.options = [...el.options].slice(0, 20).map(o => clean(o.text));
-    if ((tag === 'input' || tag === 'textarea') && el.type !== 'password') item.value = (el.value || '').slice(0, 60);
+    const secret = el.type === 'password' || /^(cc-|one-time-code)/.test((el.getAttribute('autocomplete') || '').toLowerCase())
+      || /(card.?number|cardnum|cvv|cvc|security.?code|expir|otp)/.test(((el.getAttribute('name') || '') + ' ' + (el.id || '')).toLowerCase());
+    if ((tag === 'input' || tag === 'textarea') && !secret) item.value = (el.value || '').slice(0, 60);
     if (tag === 'a') item.href = (el.getAttribute('href') || '').slice(0, 100);
     if (el.type === 'checkbox' || el.type === 'radio') item.checked = el.checked;
     out.push(item);
@@ -169,6 +173,42 @@ def is_private_host(host: str) -> bool:
         or ip.is_multicast
         or ip.is_unspecified
     )
+
+
+HOST_RE = re.compile(r"[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,62}[a-z0-9])?)+")
+OWNER_KEYS = frozenset(
+    {
+        "Enter",
+        "Tab",
+        "Backspace",
+        "Escape",
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "PageUp",
+        "PageDown",
+    }
+)
+
+
+def _cookie_matches(cookie_domain: str, host: str) -> bool:
+    """Whether a cookie belongs to a site the owner logged in to (host), or its parent."""
+    domain = cookie_domain.lstrip(".").lower()
+    base = host.removeprefix("www.")
+    return bool(domain) and (
+        domain in (host, base) or host.endswith("." + domain) or domain.endswith("." + base)
+    )
+
+
+def _fraction(value: object) -> float:
+    if not isinstance(value, int | float) or isinstance(value, bool):
+        raise ToolError("x and y must be numbers between 0 and 1")
+    return max(0.0, min(1.0, float(value)))
+
+
+def _items(value: object) -> list[Any]:
+    return cast(list[Any], value) if isinstance(value, list) else []
 
 
 def short_error(exc: Exception) -> str:
@@ -299,6 +339,106 @@ class BrowserHands:
     def _label(self, element_id: int) -> str:
         return self._labels.get(element_id, f"element {element_id}")
 
+    # --- the owner's take-over and kept logins ---
+
+    @property
+    def _logins_file(self) -> Path:
+        return self._options.profile_dir.parent / "kept-logins.json"
+
+    def _kept(self) -> list[str]:
+        try:
+            data = json.loads(self._logins_file.read_text())
+        except (OSError, ValueError):
+            return []
+        items = cast(list[Any], data) if isinstance(data, list) else []
+        return [h for h in items if isinstance(h, str) and HOST_RE.fullmatch(h)]
+
+    def _save_kept(self, hosts: list[str]) -> None:
+        self._logins_file.parent.mkdir(parents=True, exist_ok=True)
+        self._logins_file.write_text(json.dumps(sorted(set(hosts))))
+
+    async def call(self, op: str, args: dict[str, Any]) -> object:
+        """The owner's actions during take-over, and the list of sites to stay logged in to.
+
+        Unlike the agent's actions, the owner's typing goes into any field, passwords
+        included: that is how the owner logs in without the model seeing the password.
+        """
+        if op == "logins":
+            return {"hosts": self._kept()}
+        if op == "keep":
+            hosts = [str(h).lower() for h in _items(args.get("hosts"))]
+            good = [h for h in hosts if HOST_RE.fullmatch(h) and not is_private_host(h)]
+            self._save_kept([*self._kept(), *good])
+            return {"hosts": self._kept()}
+        if op == "forget":
+            host = str(args.get("host", "")).lower()
+            self._save_kept([h for h in self._kept() if h != host])
+            await self._clear_cookies(lambda domain: _cookie_matches(domain, host))
+            return {"hosts": self._kept()}
+        if op == "tidy":
+            kept = self._kept()
+            if self._context is not None:
+                await self._clear_cookies(
+                    lambda domain: not any(_cookie_matches(domain, h) for h in kept)
+                )
+            return {"hosts": kept}
+        page = await self._get_page()
+        try:
+            await self._owner(page, op, args)
+        except PlaywrightError as exc:
+            raise ToolError(short_error(exc)) from exc
+        return {"url": page.url, "host": urlsplit(page.url).hostname or ""}
+
+    async def _owner(self, page: Page, op: str, args: dict[str, Any]) -> None:
+        match op:
+            case "where":
+                return
+            case "click":
+                x, y = _fraction(args.get("x")), _fraction(args.get("y"))
+                size = page.viewport_size or {"width": 1280, "height": 800}
+                await page.mouse.click(x * size["width"], y * size["height"])
+            case "type":
+                text = str(args.get("text", ""))
+                if len(text) > 500:
+                    raise ToolError("type at most 500 characters at a time")
+                await page.keyboard.type(text)
+            case "key":
+                key = str(args.get("key", ""))
+                if key not in OWNER_KEYS:
+                    raise ToolError("unknown key")
+                await page.keyboard.press(key)
+            case "scroll":
+                dy = args.get("dy", 0)
+                amount = max(-3000, min(3000, int(dy))) if isinstance(dy, int | float) else 0
+                await page.mouse.wheel(0, amount)
+            case "goto":
+                url = str(args.get("url", "")).strip()
+                if "://" not in url:
+                    url = "https://" + url
+                if self._blocked(url):
+                    raise ToolError("that address is blocked")
+                await page.goto(url, wait_until="domcontentloaded", timeout=20_000)
+            case "back":
+                await page.go_back(wait_until="domcontentloaded", timeout=10_000)
+            case _:
+                raise ToolError(f"unknown browser operation {op}")
+        await page.wait_for_timeout(250)
+
+    async def _clear_cookies(self, drop: Callable[[str], bool]) -> None:
+        context = self._context
+        if context is None:
+            await self._get_page()
+            context = self._context
+        if context is None:
+            return
+        cookies = await context.cookies()
+        keep = [c for c in cookies if not drop(c.get("domain", ""))]
+        if len(keep) == len(cookies):
+            return
+        await context.clear_cookies()
+        if keep:
+            await context.add_cookies(cast(Any, keep))
+
     async def _settle(self, page: Page) -> None:
         with contextlib.suppress(PlaywrightError):
             await page.wait_for_load_state("domcontentloaded", timeout=8000)
@@ -422,6 +562,11 @@ class LocalHands:
                 return await asyncio.to_thread(files.call, op, args)
             except FileError as exc:
                 raise ToolError(str(exc)) from exc
+        if group == "browser":
+            try:
+                return await self.browser.call(op, args)
+            except PlaywrightError as exc:
+                raise ToolError(short_error(exc)) from exc
         if group == "terminal":
             if self.terminal is None:
                 raise ToolError("the terminal isn't set up")

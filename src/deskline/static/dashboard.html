@@ -56,6 +56,41 @@
       <span id="live-badge" class="pill live" hidden>● Live</span>
     </div>
 
+    <section id="screen-tools" class="screen-tools" hidden>
+      <div id="screen-take">
+        <button id="screen-take-open" class="link" type="button">Take over the browser</button>
+        <form id="screen-take-form" class="term-input" hidden>
+          <label for="screen-password" class="sr-only">Your password, to take over</label>
+          <input id="screen-password" type="password" autocomplete="current-password" required placeholder="Your password, to confirm">
+          <button type="submit" class="secondary">Take over</button>
+        </form>
+      </div>
+      <div id="screen-controls" hidden>
+        <p class="meta">You have the browser: tap the screen to click. The agent waits. What you type isn't logged and the agent never sees it.</p>
+        <form id="screen-go-form" class="term-input">
+          <label for="screen-url" class="sr-only">Address</label>
+          <input id="screen-url" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="2000">
+          <button type="submit" class="secondary">Go</button>
+        </form>
+        <form id="screen-type-form" class="term-input">
+          <label for="screen-text" class="sr-only">Text to type into the page</label>
+          <input id="screen-text" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="500" placeholder="Type into the page">
+          <button type="submit" class="primary">Type</button>
+        </form>
+        <div class="term-keys">
+          <button type="button" data-key="Enter">Enter</button>
+          <button type="button" data-key="Tab">Tab</button>
+          <button type="button" data-key="Backspace">⌫</button>
+          <button type="button" data-key="Escape">Esc</button>
+          <button type="button" data-scroll="-600">Scroll ↑</button>
+          <button type="button" data-scroll="600">Scroll ↓</button>
+          <button id="screen-back" type="button">Back</button>
+        </div>
+        <button id="screen-give" class="primary" type="button">Hand back to the agent</button>
+      </div>
+      <p id="screen-error" class="error" role="alert"></p>
+    </section>
+
     <article id="current" class="card" hidden>
       <p id="task-meta" class="meta"></p>
       <h2 id="task-title"></h2>
@@ -136,6 +171,13 @@
         </div>
         <p id="term-error" class="error" role="alert"></p>
       </div>
+    </section>
+
+    <section id="logins-card" class="card" hidden>
+      <h2>Logged-in sites</h2>
+      <p class="meta">The browser stays logged in to sites where you logged in for a task. Cookies of every other site are cleared after each task.</p>
+      <ul id="logins" class="files"></ul>
+      <p id="logins-empty" class="muted small">None yet.</p>
     </section>
 
     <section class="card">

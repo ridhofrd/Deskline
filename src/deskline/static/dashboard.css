@@ -235,3 +235,9 @@ h3 { font-size: 14px; font-weight: 600; color: var(--muted); margin: 14px 0 4px;
   position: absolute; width: 1px; height: 1px; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap;
 }
+
+/* browser take-over */
+.screen-tools { margin: 10px 0 4px; }
+.screen-tools .term-input { margin-top: 8px; }
+.screen img.clickable { cursor: crosshair; outline: 2px solid var(--ok); outline-offset: -2px; }
+.files .host { flex: 1; min-width: 0; overflow-wrap: anywhere; }

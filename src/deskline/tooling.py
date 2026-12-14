@@ -18,6 +18,7 @@ class Check:
     summary: str
     outbound: bool = False  # reaches the internet (the taint rule applies)
     reads_private: bool = False  # reads the owner's data (taints the task afterwards)
+    handoff: bool = False  # needs the owner to do something: always asked, whatever the policy
 
 
 @dataclass(frozen=True, slots=True)

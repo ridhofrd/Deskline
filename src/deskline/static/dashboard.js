@@ -184,7 +184,12 @@ async function refreshSelected() {
   const approval = task.approval;
   box.hidden = !approval;
   if (approval) {
-    $("approval-risk").textContent = RISK_WORDS[approval.risk] || RISK_WORDS.read;
+    const login = approval.action === "ask_owner_to_log_in";
+    $("approval-risk").textContent = login
+      ? "Needs you to log in · use Take over below the screen"
+      : RISK_WORDS[approval.risk] || RISK_WORDS.read;
+    $("approve").textContent = login ? "I've logged in" : "Approve";
+    $("decline").textContent = login ? "Skip" : "Decline";
     $("approval-summary").textContent = approval.summary;
     if (box.dataset.approvalId !== String(approval.id)) {
       box.dataset.approvalId = String(approval.id);
@@ -484,19 +489,24 @@ async function loadFrame() {
     while (state.framePending !== null) {
       const seq = state.framePending;
       state.framePending = null;
+      if (takeover.yours) continue; // take-over shows its own, fresher pictures
       const res = await api(`/api/frame.jpg?seq=${seq}`);
       if (res.status !== 200) continue;
-      const url = URL.createObjectURL(await res.blob());
-      const img = $("frame");
-      img.src = url;
-      img.hidden = false;
-      $("screen-empty").hidden = true;
-      if (state.frameUrl) URL.revokeObjectURL(state.frameUrl);
-      state.frameUrl = url;
+      showFrame(await res.blob());
     }
   } finally {
     state.frameLoading = false;
   }
+}
+
+function showFrame(blob) {
+  const url = URL.createObjectURL(blob);
+  const img = $("frame");
+  img.src = url;
+  img.hidden = false;
+  $("screen-empty").hidden = true;
+  if (state.frameUrl) URL.revokeObjectURL(state.frameUrl);
+  state.frameUrl = url;
 }
 
 function requestFrame(seq) {
@@ -600,6 +610,148 @@ $("upload-form").addEventListener("submit", async (event) => {
     button.disabled = false;
   }
 });
+
+// --- browser take-over and logins ---
+
+const takeover = { yours: false, timer: null };
+
+function setScreenControl(yours) {
+  takeover.yours = yours;
+  $("screen-take").hidden = yours;
+  $("screen-controls").hidden = !yours;
+  $("frame").classList.toggle("clickable", yours);
+  clearTimeout(takeover.timer);
+  if (yours) pollScreen();
+}
+
+async function pollScreen() {
+  clearTimeout(takeover.timer);
+  if (!takeover.yours) return;
+  try {
+    const res = await api("/api/screen/now.jpg");
+    if (res.status === 200) showFrame(await res.blob());
+  } catch {
+    // the next poll tries again
+  }
+  takeover.timer = setTimeout(pollScreen, 700);
+}
+
+async function screenAct(body) {
+  $("screen-error").textContent = "";
+  const res = await api("/api/screen/act", { method: "POST", body });
+  if (res.status === 409) {
+    setScreenControl(false);
+    throw new Error("The agent has the browser again (you were idle). Take over again.");
+  }
+  if (!res.ok) throw new Error("That didn't work in the browser.");
+  const data = await res.json();
+  $("screen-url").value = data.url || "";
+  pollScreen();
+}
+
+function screenError(error) {
+  $("screen-error").textContent = error.message;
+}
+
+$("screen-take-open").addEventListener("click", () => {
+  $("screen-take-form").hidden = false;
+  $("screen-password").focus();
+});
+
+$("screen-take-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  $("screen-error").textContent = "";
+  const input = $("screen-password");
+  const res = await api("/api/screen/take", { method: "POST", body: { password: input.value } });
+  input.value = "";
+  if (res.status === 401) return screenError(new Error("Wrong password."));
+  if (res.status === 429) return screenError(new Error("Too many wrong passwords. Try later."));
+  if (!res.ok) return screenError(new Error("Couldn't take over the browser."));
+  const data = await res.json();
+  $("screen-url").value = data.url || "";
+  $("screen-take-form").hidden = true;
+  setScreenControl(true);
+});
+
+$("frame").addEventListener("click", (event) => {
+  if (!takeover.yours) return;
+  const img = event.currentTarget;
+  const box = img.getBoundingClientRect();
+  // The picture is scaled to fit (object-fit: contain): find where it actually is.
+  const scale = Math.min(box.width / img.naturalWidth, box.height / img.naturalHeight);
+  const width = img.naturalWidth * scale;
+  const height = img.naturalHeight * scale;
+  const x = (event.clientX - box.left - (box.width - width) / 2) / width;
+  const y = (event.clientY - box.top - (box.height - height) / 2) / height;
+  if (x < 0 || x > 1 || y < 0 || y > 1) return;
+  screenAct({ op: "click", x, y }).catch(screenError);
+});
+
+$("screen-type-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const input = $("screen-text");
+  try {
+    await screenAct({ op: "type", text: input.value });
+    input.value = "";
+  } catch (error) {
+    screenError(error);
+  }
+});
+
+$("screen-go-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  screenAct({ op: "goto", url: $("screen-url").value }).catch(screenError);
+});
+
+for (const button of document.querySelectorAll("#screen-controls [data-key]")) {
+  button.addEventListener("click", () => {
+    screenAct({ op: "key", key: button.dataset.key }).catch(screenError);
+  });
+}
+for (const button of document.querySelectorAll("#screen-controls [data-scroll]")) {
+  button.addEventListener("click", () => {
+    screenAct({ op: "scroll", dy: Number(button.dataset.scroll) }).catch(screenError);
+  });
+}
+$("screen-back").addEventListener("click", () => screenAct({ op: "back" }).catch(screenError));
+
+$("screen-give").addEventListener("click", async () => {
+  await api("/api/screen/give", { method: "POST", body: {} });
+  setScreenControl(false);
+  refreshLogins();
+});
+
+async function refreshLogins() {
+  if (!state.apps.includes("browser")) return;
+  const res = await api("/api/logins");
+  if (!res.ok) return;
+  const hosts = (await res.json()).hosts || [];
+  const list = $("logins");
+  list.replaceChildren();
+  for (const host of hosts) {
+    const forget = el("button", "remove", "Forget");
+    forget.type = "button";
+    forget.title = `Log out of ${host} and forget it`;
+    forget.addEventListener("click", async () => {
+      forget.disabled = true;
+      await api(`/api/logins?host=${encodeURIComponent(host)}`, { method: "DELETE" });
+      refreshLogins();
+    });
+    const item = el("li");
+    item.append(el("span", "host", host), forget);
+    list.append(item);
+  }
+  $("logins-empty").hidden = hosts.length > 0;
+}
+
+async function setUpScreen() {
+  if (!state.apps.includes("browser")) return;
+  $("screen-tools").hidden = false;
+  $("logins-card").hidden = false;
+  const res = await api("/api/screen");
+  if (res.ok) setScreenControl(Boolean((await res.json()).yours));
+  refreshLogins();
+}
 
 // --- terminal and take-over ---
 
@@ -734,6 +886,7 @@ async function startDashboard(me) {
   setUpApps(me);
   await refreshTasks();
   refreshFiles();
+  setUpScreen();
   connectEvents();
   requestFrame(0); // the last screen, if there is one
 }

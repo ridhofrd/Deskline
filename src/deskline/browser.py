@@ -18,6 +18,7 @@ Safety:
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass
 from typing import Any, cast
@@ -26,9 +27,11 @@ from urllib.parse import urlsplit
 from openai.types.chat import ChatCompletionToolParam
 
 from deskline.config import Settings
-from deskline.hands import MAX_ELEMENTS, Hands
+from deskline.hands import MAX_ELEMENTS, Hands, ToolError
 from deskline.permissions import Risk
 from deskline.tooling import Check, Done, fn
+
+log = logging.getLogger(__name__)
 
 MAX_TEXT_CHARS = 6000
 # Limits on what the hands may send back (they could be compromised).
@@ -40,7 +43,9 @@ def guide(settings: Settings) -> str:
     return f"""Browser: you operate a web browser.
 - Act on pages through the numbered element list: click and type by number.
 - If what you need isn't listed, scroll, or call screenshot to see the page.
-- To search the web, open {settings.worker_search_url} followed by your search words."""
+- To search the web, open {settings.worker_search_url} followed by your search words.
+- If a page needs a login, open the login page, then call ask_owner_to_log_in. The owner logs
+  in through the dashboard and you carry on. Never type a password yourself."""
 
 
 _ID = {"type": "integer", "description": "The element number from the list."}
@@ -71,6 +76,13 @@ TOOLS: list[ChatCompletionToolParam] = [
     ),
     fn("back", "Go back to the previous page.", {}, []),
     fn("screenshot", "See the page as an image, when the text view isn't enough.", {}, []),
+    fn(
+        "ask_owner_to_log_in",
+        "Ask the owner to log in on the current page themselves. You wait while they do; "
+        "you never see or type the password.",
+        {"reason": {"type": "string", "description": "Why the task needs the login."}},
+        ["reason"],
+    ),
 ]
 
 
@@ -205,7 +217,29 @@ class BrowserApp:
         return "", 0
 
     async def run(self, tool: str, args: dict[str, Any]) -> Done:
+        if tool == "ask_owner_to_log_in":
+            return await self._logged_in()
         return Done(*parse_act(await self._hands.act(tool, args), tool))
+
+    async def _logged_in(self) -> Done:
+        """The owner said they logged in: keep that site's cookies from now on."""
+        hosts = {h for h in (_host(self._obs.url), await self._where()) if h}
+        try:
+            await self._hands.call("browser.keep", {"hosts": sorted(hosts)})
+        except ToolError as exc:
+            log.warning("couldn't keep the login: %s", exc)
+        return Done(
+            "The owner says they logged in. Look at the page again before going on.",
+            f"You logged in on {', '.join(sorted(hosts)) or 'the site'}",
+        )
+
+    async def _where(self) -> str:
+        try:
+            where = _dict(await self._hands.call("browser.where", {}))
+        except ToolError:
+            return ""
+        host = where.get("host")
+        return host.lower()[:253] if isinstance(host, str) else ""
 
     async def check(self, tool: str, args: dict[str, Any]) -> Check:
         """How risky the action is on the page as last seen."""
@@ -214,6 +248,13 @@ class BrowserApp:
         if tool == "goto":
             url = str(args.get("url", "")).strip()
             return Check(Risk.READ, f"Open {_short(url, 200)}", outbound=True)
+        if tool == "ask_owner_to_log_in":
+            reason = _short(str(args.get("reason", "")), 200)
+            summary = (
+                f"Log in on {site} for me: take over the browser on the dashboard, log in, "
+                f"hand back, then press I've logged in. Why: {reason}"
+            )
+            return Check(Risk.CHANGE, summary, handoff=True)
         if tool not in ("click", "type", "select"):
             return Check(Risk.READ, tool)
         element_id = int(args.get("id", -1))

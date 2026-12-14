@@ -12,7 +12,7 @@ import base64
 import json
 from collections.abc import AsyncIterator
 from importlib import resources
-from typing import Any, cast
+from typing import Any, Literal, cast
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -455,11 +455,11 @@ async def _log_owner(request: Request, note: str) -> None:
         await services.store.add_step(task_id, note)
 
 
-def _require_control(request: Request) -> None:
+def _require_control(request: Request, app: str = "terminal") -> None:
     control = _services(request).takeover
-    if not control.held("terminal"):
-        raise HTTPException(status_code=409, detail="take over the terminal first")
-    control.touch("terminal")
+    if not control.held(app):
+        raise HTTPException(status_code=409, detail=f"take over the {app} first")
+    control.touch(app)
 
 
 @router.get("/api/terminal", dependencies=[Depends(require_owner), Depends(_terminal_on)])
@@ -474,17 +474,26 @@ async def terminal_screen(request: Request) -> dict[str, Any]:
 )
 async def take_terminal(body: TakeBody, request: Request) -> dict[str, Any]:
     """Take control from the agent. Asks for the dashboard password again."""
-    result = _auth(request).login(body.password)
+    await _take(request, "terminal", body.password)
+    return await _terminal(request, "screen", {})
+
+
+async def _take(request: Request, app: str, password: str) -> None:
+    result = _auth(request).login(password)
     if result is Login.LOCKED:
         raise HTTPException(status_code=429, detail="too many attempts, try again later")
     if result is Login.WRONG:
         await asyncio.sleep(1)
         raise HTTPException(status_code=401, detail="wrong password")
     control = _services(request).takeover
-    if not control.held("terminal"):
-        control.take("terminal")
-        await _log_owner(request, "You took over the terminal")
-    return await _terminal(request, "screen", {})
+    if not control.held(app):
+        control.take(app)
+        await _log_owner(request, f"You took over the {app}")
+
+
+async def _give(request: Request, app: str) -> None:
+    if _services(request).takeover.give(app):
+        await _log_owner(request, f"You handed the {app} back")
 
 
 @router.post(
@@ -493,8 +502,7 @@ async def take_terminal(body: TakeBody, request: Request) -> dict[str, Any]:
 )
 async def give_terminal(request: Request) -> dict[str, Any]:
     """Hand control back to the agent."""
-    if _services(request).takeover.give("terminal"):
-        await _log_owner(request, "You handed the terminal back")
+    await _give(request, "terminal")
     return await _terminal(request, "screen", {})
 
 
@@ -517,3 +525,95 @@ async def press_in_terminal(body: KeyBody, request: Request) -> dict[str, Any]:
     if body.key not in KEYS:
         raise HTTPException(status_code=422, detail="unknown key")
     return await _terminal(request, "key", {"key": body.key})
+
+
+# --- the browser: take-over and kept logins ---
+
+
+class ScreenAction(BaseModel):
+    op: Literal["click", "type", "key", "scroll", "goto", "back"]
+    x: float = Field(default=0, ge=0, le=1)
+    y: float = Field(default=0, ge=0, le=1)
+    text: str = Field(default="", max_length=500)
+    key: str = Field(default="", max_length=20)
+    dy: int = Field(default=0, ge=-3000, le=3000)
+    url: str = Field(default="", max_length=2000)
+
+
+async def _browser(request: Request, op: str, args: dict[str, Any]) -> dict[str, Any]:
+    try:
+        result = await _services(request).hands.call(f"browser.{op}", args)
+    except ToolError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return cast(dict[str, Any], result) if isinstance(result, dict) else {}
+
+
+def _screen_state(request: Request, where: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "url": str(where.get("url", ""))[:2000],
+        "yours": _services(request).takeover.held("browser"),
+    }
+
+
+def _browser_on(request: Request) -> None:
+    if "browser" not in _services(request).settings.deskline_apps:
+        raise HTTPException(status_code=404, detail="the browser app is off")
+
+
+@router.get("/api/screen", dependencies=[Depends(require_owner), Depends(_browser_on)])
+async def screen_state(request: Request) -> dict[str, Any]:
+    return {"yours": _services(request).takeover.held("browser")}
+
+
+@router.get("/api/screen/now.jpg", dependencies=[Depends(require_owner), Depends(_browser_on)])
+async def screen_now(request: Request) -> Response:
+    """A fresh picture of the agent's browser, for take-over."""
+    jpeg = await _services(request).hands.frame()
+    if jpeg is None:
+        return Response(status_code=204)
+    return Response(jpeg, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@router.post(
+    "/api/screen/take",
+    dependencies=[Depends(require_owner), Depends(_same_origin), Depends(_browser_on)],
+)
+async def take_screen(body: TakeBody, request: Request) -> dict[str, Any]:
+    await _take(request, "browser", body.password)
+    return _screen_state(request, await _browser(request, "where", {}))
+
+
+@router.post(
+    "/api/screen/give",
+    dependencies=[Depends(require_owner), Depends(_same_origin), Depends(_browser_on)],
+)
+async def give_screen(request: Request) -> dict[str, Any]:
+    await _give(request, "browser")
+    return {"yours": False}
+
+
+@router.post(
+    "/api/screen/act",
+    dependencies=[Depends(require_owner), Depends(_same_origin), Depends(_browser_on)],
+)
+async def act_on_screen(body: ScreenAction, request: Request) -> dict[str, Any]:
+    """Click, type or press a key in the agent's browser (typing isn't logged)."""
+    _require_control(request, "browser")
+    args = {"x": body.x, "y": body.y, "text": body.text, "key": body.key, "dy": body.dy}
+    args["url"] = body.url
+    return _screen_state(request, await _browser(request, body.op, args))
+
+
+@router.get("/api/logins", dependencies=[Depends(require_owner), Depends(_browser_on)])
+async def logins(request: Request) -> dict[str, Any]:
+    """Sites the browser stays logged in to between tasks."""
+    return {"hosts": (await _browser(request, "logins", {})).get("hosts", [])}
+
+
+@router.delete(
+    "/api/logins",
+    dependencies=[Depends(require_owner), Depends(_same_origin), Depends(_browser_on)],
+)
+async def forget_login(request: Request, host: str) -> dict[str, Any]:
+    """Forget a site: its cookies are cleared, so the browser is logged out there."""
+    return {"hosts": (await _browser(request, "forget", {"host": host[:253]})).get("hosts", [])}
