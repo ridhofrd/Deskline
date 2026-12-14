@@ -10,12 +10,15 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from typing import Protocol
+import time
+from typing import Any, Protocol
 
 import httpx
 from twilio.rest import Client
 
 from deskline.config import Settings
+from deskline.security import Access
+from deskline.twiml import twiml_relay
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +101,39 @@ class NtfyNotifier:
         await self._client.aclose()
 
 
+class CallNotifier:
+    """Calls the owner when a task needs their OK (urgent reports only), at most once per
+    `gap` seconds. The call says nothing about the task until the owner passes the PIN."""
+
+    def __init__(self, settings: Settings, client: Any = None, gap: float = 10 * 60) -> None:
+        self._client: Any = client or Client(
+            settings.twilio_account_sid, settings.twilio_auth_token.get_secret_value()
+        )
+        self._settings = settings
+        self._gap = gap
+        self._last = -gap
+
+    async def send(self, text: str, notice: str | None = None, *, urgent: bool = False) -> None:
+        now = time.monotonic()
+        if not urgent or now - self._last < self._gap:
+            return
+        self._last = now
+        settings = self._settings
+        twiml = twiml_relay(settings, Access.OWNER, settings.notify_number, callback=True)
+        try:
+            await asyncio.to_thread(
+                self._client.calls.create,
+                to=settings.notify_number,
+                from_=settings.twilio_phone_number,
+                twiml=twiml,
+            )
+        except Exception:
+            log.exception("calling the owner failed")
+
+    async def aclose(self) -> None:
+        return None
+
+
 class MultiNotifier:
     """Sends every report to several channels; one failing doesn't stop the others."""
 
@@ -116,9 +152,13 @@ def make_notifier(settings: Settings) -> Notifier:
     channels: list[Notifier] = []
     if settings.twilio_ready and settings.notify_number:
         channels.append(SmsNotifier(settings))
+        if settings.call_for_approvals:
+            channels.append(CallNotifier(settings))
     else:
         log.warning("Twilio SMS not configured; results will only be logged")
     if settings.ntfy_topic.get_secret_value():
         # ntfy only gets notices, so the log keeps the full text.
         return MultiNotifier([LogNotifier(), *channels, NtfyNotifier(settings)])
+    if len(channels) > 1:
+        return MultiNotifier(channels)
     return channels[0] if channels else LogNotifier()

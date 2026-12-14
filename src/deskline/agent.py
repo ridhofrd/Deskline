@@ -33,6 +33,7 @@ from deskline.tasks import Task
 from deskline.terminal_app import TerminalApp
 from deskline.terminal_hands import terminal_for
 from deskline.tooling import App, Done, fn
+from deskline.usage import LimitReached, Usage
 from deskline.worker import Executor, PlaceholderExecutor, ReportProgress, TaskFailed, TaskOutcome
 
 log = logging.getLogger(__name__)
@@ -84,6 +85,7 @@ class AgentExecutor:
         frames: FrameSink | None = None,
         frame_interval: float = 1.0,
         takeover: TakeOver | None = None,
+        usage: Usage | None = None,
     ) -> None:
         """hands defaults to hands in this process; on_context is for their browser (tests)."""
         self._settings = settings
@@ -92,6 +94,7 @@ class AgentExecutor:
         self._frames = frames
         self._frame_interval = frame_interval
         self._takeover = takeover
+        self._usage = usage
 
     async def aclose(self) -> None:
         await self.hands.aclose()
@@ -176,6 +179,11 @@ class AgentExecutor:
             views = [v for app in apps if (v := await app.view())]
             current = observation_message(views, screenshot, step, max_steps)
             screenshot = None
+            if self._usage is not None:
+                try:
+                    await self._usage.model_call()
+                except LimitReached as exc:
+                    raise TaskFailed(str(exc)) from exc
             response = await self._llm.chat.completions.create(
                 model=self._settings.llm_model,
                 messages=[*history, current],
@@ -329,7 +337,8 @@ def make_executor(
     *,
     frames: FrameSink | None = None,
     takeover: TakeOver | None = None,
+    usage: Usage | None = None,
 ) -> Executor:
     if settings.worker_executor == "placeholder":
         return PlaceholderExecutor()
-    return AgentExecutor(settings, llm, hands=hands, frames=frames, takeover=takeover)
+    return AgentExecutor(settings, llm, hands=hands, frames=frames, takeover=takeover, usage=usage)

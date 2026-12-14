@@ -67,14 +67,18 @@ class CallSession:
     # --- phases ---
 
     async def _on_setup(self, msg: rp.Setup) -> None:
-        access = self._access_for(msg.caller)
-        log.info("call %s from %s: %s", msg.call_sid, _mask(msg.caller), access)
-        if access is Access.DENIED:
+        # Deskline's own calls to the owner (approval callbacks) are outbound: the person on
+        # the line is the one called. Only Deskline's Twilio account can place them, and
+        # this WebSocket's Twilio signature was checked.
+        party = msg.called if msg.direction.startswith("outbound") else msg.caller
+        access = self._access_for(party)
+        log.info("call %s with %s: %s", msg.call_sid, _mask(party), access)
+        if access is Access.DENIED or (party != msg.caller and access is not Access.OWNER):
             await self._hang_up("caller not allowed")
             return
         owner = access is Access.OWNER
-        self._desk = self._make_front_desk(msg.caller, owner)
-        pin_first = owner and needs_pin(msg.caller, self._settings)
+        self._desk = self._make_front_desk(party, owner)
+        pin_first = owner and needs_pin(party, self._settings)
         self.phase = Phase.PIN if pin_first else Phase.TALKING
 
     async def _on_speech(self, text: str) -> None:
@@ -87,6 +91,9 @@ class CallSession:
             await self._start_reply(text)
 
     async def _on_digit(self, digit: str) -> None:
+        if self.phase is Phase.TALKING:
+            await self._on_keypad_answer(digit)
+            return
         if self.phase is not Phase.PIN:
             return
         if digit == "#":
@@ -97,6 +104,23 @@ class CallSession:
         if len(self._dtmf) >= len(self._settings.owner_pin.get_secret_value()):
             attempt, self._dtmf = self._dtmf, ""
             await self._check_pin(attempt)
+
+    async def _on_keypad_answer(self, digit: str) -> None:
+        """1 approves and 2 declines the approval the front desk got ready. Only a key press
+        can approve: words heard on the call (or read from a web page) never can."""
+        desk = self._desk
+        if desk is None or desk.armed is None or desk.decide is None or digit not in "12":
+            return
+        approval_id, desk.armed = desk.armed, None
+        approve = digit == "1"
+        await self._stop_speaking()
+        done = await desk.decide(approval_id, approve)
+        if not done:
+            text = "That one was already answered."
+        else:
+            text = "Approved. I'll carry on." if approve else "Declined. I won't do it."
+        desk.messages.append({"role": "user", "content": f"[The caller pressed {digit}: {text}]"})
+        await self._say(text)
 
     async def _check_pin(self, attempt: str) -> None:
         if pin_matches(attempt, self._settings):

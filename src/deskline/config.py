@@ -7,7 +7,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
-from pydantic import SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from deskline.files_hands import parse_shares
@@ -86,6 +86,17 @@ class Settings(BaseSettings):
     transfer_dir: Path | None = None
     # Largest file you can upload from the dashboard.
     upload_max_mb: int = 100
+
+    # Answer approvals on a call: decline by voice, approve only with the keypad (press 1).
+    phone_approvals: bool = True
+    # Call NOTIFY_NUMBER (which must be one of OWNER_NUMBERS) when a task needs your OK,
+    # at most once every 10 minutes. You still pass the PIN before hearing anything.
+    call_for_approvals: bool = False
+
+    # Daily limits (0: no limit). Tasks in the last 24 hours, and requests to the language
+    # model per day, front desk and worker together.
+    max_tasks_per_day: int = Field(default=0, ge=0)
+    max_model_calls_per_day: int = Field(default=0, ge=0)
 
     # Approvals. Actions that send data out or can't be undone always wait for your OK.
     # Actions that change something you can undo (filling in a form field) wait too,

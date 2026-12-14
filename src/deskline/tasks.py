@@ -76,6 +76,10 @@ CREATE TABLE IF NOT EXISTS approvals (
     decided_at REAL
 );
 CREATE INDEX IF NOT EXISTS approvals_by_task ON approvals (task_id, id);
+CREATE TABLE IF NOT EXISTS usage (
+    day         TEXT    PRIMARY KEY,
+    model_calls INTEGER NOT NULL
+);
 """
 _APPROVAL_COLUMNS = "id, task_id, action, summary, risk, status, created_at, decided_at"
 _SELECT_APPROVAL = f"SELECT {_APPROVAL_COLUMNS} FROM approvals"  # noqa: S608
@@ -389,6 +393,51 @@ class TaskStore:
         def op(c: sqlite3.Connection) -> Approval | None:
             row = c.execute(_SELECT_APPROVAL + " WHERE id = ?", (approval_id,)).fetchone()
             return _approval(row) if row else None
+
+        return await self._run(op)
+
+    async def use_model_call(self, day: str, limit: int) -> bool:
+        """Count one model request on `day`. False (and not counted) if it would pass limit."""
+
+        def op(c: sqlite3.Connection) -> bool:
+            row = c.execute("SELECT model_calls FROM usage WHERE day = ?", (day,)).fetchone()
+            used = int(row[0]) if row else 0
+            if limit and used >= limit:
+                return False
+            c.execute(
+                "INSERT INTO usage (day, model_calls) VALUES (?, 1) "
+                "ON CONFLICT(day) DO UPDATE SET model_calls = model_calls + 1",
+                (day,),
+            )
+            c.commit()
+            return True
+
+        return await self._run(op)
+
+    async def model_calls_on(self, day: str) -> int:
+        def op(c: sqlite3.Connection) -> int:
+            row = c.execute("SELECT model_calls FROM usage WHERE day = ?", (day,)).fetchone()
+            return int(row[0]) if row else 0
+
+        return await self._run(op)
+
+    async def tasks_since(self, since: float) -> int:
+        """How many tasks were created after `since` (a Unix time), deleted ones excepted."""
+
+        def op(c: sqlite3.Connection) -> int:
+            row = c.execute("SELECT COUNT(*) FROM tasks WHERE created_at > ?", (since,)).fetchone()
+            return int(row[0])
+
+        return await self._run(op)
+
+    async def pending_approvals(self) -> list[Approval]:
+        """Every approval still waiting for the owner, oldest first."""
+
+        def op(c: sqlite3.Connection) -> list[Approval]:
+            rows = c.execute(
+                _SELECT_APPROVAL + " WHERE status = ? ORDER BY id", (PENDING,)
+            ).fetchall()
+            return [_approval(r) for r in rows]
 
         return await self._run(op)
 

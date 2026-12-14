@@ -31,6 +31,7 @@ from deskline.security import BROWSER_IDENTITY
 from deskline.services import Services
 from deskline.tasks import ACTIVE, Approval, Status, Task, TaskStore
 from deskline.terminal_hands import KEYS, MAX_TYPE
+from deskline.usage import LimitReached
 
 STATIC = resources.files("deskline") / "static"
 MAX_TASK_LENGTH = 2000
@@ -205,8 +206,18 @@ async def create_task(body: NewTask, request: Request) -> dict[str, Any]:
     unknown = [a for a in apps if a not in settings.deskline_apps]
     if unknown:
         raise HTTPException(status_code=422, detail=f"apps not enabled: {', '.join(unknown)}")
+    try:
+        await _services(request).usage.check_new_task()
+    except LimitReached as exc:
+        raise HTTPException(status_code=429, detail=str(exc)) from exc
     task = await _services(request).store.create(description, caller="dashboard", apps=apps)
     return _task_json(task)
+
+
+@router.get("/api/usage", dependencies=[Depends(require_owner)])
+async def usage(request: Request) -> dict[str, int]:
+    """Today's model requests and the last day's tasks, with the limits (0: none)."""
+    return await _services(request).usage.summary()
 
 
 @router.get("/api/tasks/{task_id}", dependencies=[Depends(require_owner)])

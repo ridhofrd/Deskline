@@ -6,7 +6,6 @@ import asyncio
 import logging
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from xml.etree import ElementTree as ET
 
 from fastapi import FastAPI, Request, Response, WebSocket, WebSocketDisconnect
 from openai import AsyncOpenAI
@@ -21,10 +20,12 @@ from deskline.config import Settings, get_settings
 from deskline.frontdesk import FrontDesk, make_llm
 from deskline.live import LiveFeed
 from deskline.notify import Notifier, make_notifier
-from deskline.security import Access, caller_access, needs_pin, signature_is_valid
+from deskline.security import Access, caller_access, signature_is_valid
 from deskline.services import Services
 from deskline.takeover import TakeOver
 from deskline.tasks import TaskStore, keep_history
+from deskline.twiml import twiml_reject, twiml_relay
+from deskline.usage import Usage
 from deskline.worker import Executor, Worker, stop
 
 log = logging.getLogger(__name__)
@@ -71,35 +72,6 @@ class SecurityHeaders:
         await self.app(scope, receive, send_with_headers)
 
 
-def twiml_reject() -> str:
-    return '<?xml version="1.0" encoding="UTF-8"?><Response><Reject/></Response>'
-
-
-def twiml_relay(settings: Settings, access: Access, caller: str = "") -> str:
-    if access is Access.OWNER and needs_pin(caller, settings):
-        greeting = f"Hi, it's {settings.agent_name}. Please say or key in your PIN."
-    elif access is Access.OWNER:
-        greeting = f"Hi, it's {settings.agent_name}. What should I work on?"
-    else:
-        greeting = (
-            f"Hi, I'm {settings.agent_name}, an assistant that operates a computer for its owner. "
-            "You're in demo mode. Ask me what I can do."
-        )
-    attrs = {
-        "url": settings.relay_ws_url,
-        "welcomeGreeting": greeting,
-        "language": settings.voice_language,
-        "interruptible": "any",
-        "dtmfDetection": "true",
-    }
-    if settings.tts_voice:
-        attrs["voice"] = settings.tts_voice
-    response = ET.Element("Response")
-    connect = ET.SubElement(response, "Connect")
-    ET.SubElement(connect, "ConversationRelay", attrs)
-    return '<?xml version="1.0" encoding="UTF-8"?>' + ET.tostring(response, encoding="unicode")
-
-
 def create_app(
     settings: Settings | None = None,
     *,
@@ -118,7 +90,10 @@ def create_app(
         client = llm or make_llm(cfg)
         hands = make_hands(cfg)
         control = takeover or TakeOver()
-        runner = executor or make_executor(cfg, client, hands, frames=feed, takeover=control)
+        usage = Usage(cfg, store)
+        runner = executor or make_executor(
+            cfg, client, hands, frames=feed, takeover=control, usage=usage
+        )
         reports = notifier or make_notifier(cfg)
         worker = Worker(
             store,
@@ -131,7 +106,7 @@ def create_app(
         if cfg.keep_history_days:
             history = keep_history(store, cfg.keep_history_days)
             background.append(asyncio.create_task(history, name="keep-history"))
-        app.state.services = Services(cfg, store, client, worker, hands, control)
+        app.state.services = Services(cfg, store, client, worker, hands, control, usage)
         log.info("Deskline ready; Twilio webhook: %s/twiml", cfg.public_base_url)
         if app.state.auth.enabled:
             log.info("dashboard: %s/", cfg.public_base_url)
@@ -186,6 +161,8 @@ def create_app(
                 caller=caller,
                 owner=owner,
                 cancel_running=services.worker.cancel_current,
+                decide=services.worker.decide if cfg.phone_approvals else None,
+                usage=services.usage,
             )
 
         session = CallSession(cfg, ws.send_text, make_desk, lambda c: caller_access(c, cfg))
